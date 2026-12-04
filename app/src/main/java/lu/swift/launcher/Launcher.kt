@@ -1,0 +1,927 @@
+package lu.swift.launcher
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+
+// ---------------------------------------------------------------- Palettes
+
+class Pal(
+    val ink: Color,
+    val dim: Color,
+    val tile: Color,
+    val hair: Color,
+    val bar: Color,
+    val pop: Color,
+    val onAccent: Color,
+    val veil: Color,
+    val bodyA: Color,
+    val bodyB: Color,
+    val bodyC: Color,
+    val glassA: Color,
+    val glassB: Color,
+)
+
+val NightPal = Pal(
+    ink = Color(0xFFF5F6F8),
+    dim = Color(0xFFF5F6F8).copy(alpha = 0.68f),
+    tile = Color.White.copy(alpha = 0.08f),
+    hair = Color.White.copy(alpha = 0.08f),
+    bar = Color.White.copy(alpha = 0.05f),
+    pop = Color(0xE0182032),
+    onAccent = Color(0xFF0B0D14),
+    veil = Color(0xFF040810).copy(alpha = 0.22f),
+    bodyA = Color(0xFF6A7391),
+    bodyB = Color(0xFF3A4158),
+    bodyC = Color(0xFF232838),
+    glassA = Color(0xFF9FB4D8),
+    glassB = Color(0xFF1A2234),
+)
+
+val DayPal = Pal(
+    ink = Color(0xFF14171C),
+    dim = Color(0xFF14171C).copy(alpha = 0.7f),
+    tile = Color.White.copy(alpha = 0.5f),
+    hair = Color(0xFF14171C).copy(alpha = 0.08f),
+    bar = Color.White.copy(alpha = 0.38f),
+    pop = Color.White.copy(alpha = 0.92f),
+    onAccent = Color(0xFFF8F9FB),
+    veil = Color.Transparent,
+    bodyA = Color(0xFFD6DCEA),
+    bodyB = Color(0xFFA4ADC2),
+    bodyC = Color(0xFF7D869C),
+    glassA = Color(0xFFC3D3EE),
+    glassB = Color(0xFF56627C),
+)
+
+// ---------------------------------------------------------------- Pictogrammes (grille 24 x 24)
+
+private const val SUN = "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M12 2.5v2.2 M12 19.3v2.2 M2.5 12h2.2 M19.3 12h2.2 M5.3 5.3l1.6 1.6 M17.1 17.1l1.6 1.6 M18.7 5.3l-1.6 1.6 M6.9 17.1l-1.6 1.6"
+private const val SUN_SMALL = "M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z M12 3v2 M12 19v2 M3 12h2 M19 12h2"
+private const val PHONE = "M8 2.5h8a1.5 1.5 0 0 1 1.5 1.5v16a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 20V4A1.5 1.5 0 0 1 8 2.5z M10.5 18.5h3"
+private const val SLIDERS = "M4 7h10 M18 7h2 M4 17h2 M10 17h10 M16 5a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M8 15a2 2 0 1 0 0 4a2 2 0 1 0 0-4z"
+private const val HOUSE = "M4 11l8-7 8 7 M6 10v10h12V10 M10 20v-6h4v6"
+private const val NOTE = "M9 18V6l10-2v12 M6.5 15.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z M16.5 13.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z"
+private const val PREV = "M6.5 5v14 M18 5.5v13L9 12z"
+private const val NEXT = "M17.5 5v14 M6 5.5v13l9-6.5z"
+private const val PLAY = "M8 5.5v13l11-6.5z"
+private const val PAUSE = "M8.5 5.5v13 M15.5 5.5v13"
+private const val POWER = "M12 3v9 M6.6 6.8a8 8 0 1 0 10.8 0"
+private const val MINUS = "M6 12h12"
+
+@Composable
+private fun Glyph(
+    d: String,
+    color: Color,
+    size: Dp,
+    stroke: Float = 1.7f,
+    fill: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val path = remember(d) { PathParser().parsePathString(d).toPath() }
+    Canvas(modifier.size(size)) {
+        val s = this.size.minDimension / 24f
+        scale(s, s, Offset.Zero) {
+            if (fill) drawPath(path, color, style = Fill)
+            drawPath(
+                path,
+                color,
+                style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
+    }
+}
+
+@Composable
+private fun GridGlyph(color: Color, size: Dp) {
+    Canvas(Modifier.size(size)) {
+        val s = this.size.minDimension / 24f
+        val pts = listOf(6f, 12f, 18f)
+        for (y in pts) for (x in pts) drawCircle(color, radius = 2f * s, center = Offset(x * s, y * s))
+    }
+}
+
+// ---------------------------------------------------------------- Petits outils
+
+private fun ts(
+    color: Color,
+    size: Int,
+    weight: FontWeight = FontWeight.Medium,
+    lineHeight: TextUnit = TextUnit.Unspecified,
+    align: TextAlign = TextAlign.Start,
+) = TextStyle(
+    color = color,
+    fontSize = size.sp,
+    fontWeight = weight,
+    lineHeight = lineHeight,
+    textAlign = align,
+)
+
+/** Appui avec un léger effet de pression, sans ondulation. */
+@Composable
+private fun Modifier.tap(onClick: () -> Unit): Modifier {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val s by animateFloatAsState(if (pressed) 0.94f else 1f, tween(90), label = "press")
+    return this
+        .graphicsLayer {
+            scaleX = s
+            scaleY = s
+        }
+        .clickable(interactionSource = source, indication = null, onClick = onClick)
+}
+
+private val Swatches = listOf(
+    "Blanc" to 0xFFFFFFFF,
+    "Bleu" to 0xFF3DA5FF,
+    "Cyan" to 0xFF35E0D0,
+    "Vert" to 0xFF4AE27C,
+    "Ambre" to 0xFFFFB02E,
+    "Rouge" to 0xFFFF4D4D,
+    "Violet" to 0xFFA47BFF,
+)
+
+private val Squircle = RoundedCornerShape(percent = 22)
+
+// ---------------------------------------------------------------- Écran principal
+
+@Composable
+fun LauncherScreen(
+    prefs: Prefs,
+    apps: List<AppEntry>,
+    media: MediaWatcher,
+    speed: Int,
+    systemDark: Boolean,
+    homeTick: Int,
+    onLaunch: (AppEntry) -> Unit,
+    onCarLink: () -> Unit,
+    onSettings: () -> Unit,
+    onOldHome: () -> Unit,
+    onBrightness: (Float) -> Unit,
+    onMediaAccess: () -> Unit,
+) {
+    var themeSel by remember { mutableStateOf(prefs.theme) }
+    val dark = when (themeSel) {
+        "jour" -> false
+        "nuit" -> true
+        else -> systemDark
+    }
+    val pal = if (dark) NightPal else DayPal
+
+    val pager = rememberPagerState(pageCount = { 2 })
+    val scope = rememberCoroutineScope()
+    val progress = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+
+    var showBright by remember { mutableStateOf(false) }
+    var showGlow by remember { mutableStateOf(false) }
+    var glowOn by remember { mutableStateOf(prefs.glowOn) }
+    var glowColor by remember { mutableStateOf(Color(prefs.glowColor)) }
+    var glowLevel by remember { mutableIntStateOf(prefs.glowLevel) }
+    var bright by remember { mutableIntStateOf(prefs.brightness) }
+
+    val dayAlpha by animateFloatAsState(if (dark) 0f else 1f, tween(400), label = "day")
+
+    LaunchedEffect(homeTick) {
+        if (homeTick > 0) {
+            showBright = false
+            showGlow = false
+            pager.animateScrollToPage(0)
+        }
+    }
+
+    BackHandler(enabled = showBright || showGlow || pager.currentPage == 1) {
+        when {
+            showBright -> showBright = false
+            showGlow -> showGlow = false
+            else -> scope.launch { pager.animateScrollToPage(0) }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color(0xFF0B1220))) {
+        Wallpaper(R.drawable.wp_night, 1f, progress)
+        Wallpaper(R.drawable.wp_day, dayAlpha, progress)
+        Box(Modifier.fillMaxSize().background(pal.veil))
+
+        Row(Modifier.fillMaxSize()) {
+            SideBar(
+                pal = pal,
+                progress = progress,
+                brightOpen = showBright,
+                onBright = { showBright = !showBright },
+                onCarLink = onCarLink,
+                onSettings = onSettings,
+                onTogglePage = {
+                    scope.launch { pager.animateScrollToPage(if (pager.currentPage == 0) 1 else 0) }
+                },
+            )
+            HorizontalPager(
+                state = pager,
+                userScrollEnabled = !showGlow,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            ) { page ->
+                if (page == 0) {
+                    HomePage(
+                        pal = pal,
+                        showGlow = showGlow,
+                        glowOn = glowOn,
+                        glowColor = glowColor,
+                        glowLevel = glowLevel,
+                        onToggleGlow = { showGlow = !showGlow },
+                        onPower = {
+                            glowOn = !glowOn
+                            prefs.glowOn = glowOn
+                        },
+                        onColor = {
+                            glowColor = it
+                            glowOn = true
+                            prefs.glowColor = it.toArgb()
+                            prefs.glowOn = true
+                        },
+                        onLevel = {
+                            glowLevel = it
+                            glowOn = true
+                            prefs.glowLevel = it
+                            prefs.glowOn = true
+                        },
+                        media = media,
+                        speed = speed,
+                        onMediaAccess = onMediaAccess,
+                    )
+                } else {
+                    AppsPage(pal = pal, apps = apps, prefs = prefs, onLaunch = onLaunch, onOldHome = onOldHome)
+                }
+            }
+        }
+
+        if (showBright) {
+            // Un appui en dehors du menu le referme.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                        showBright = false
+                    },
+            )
+            BrightPopover(
+                pal = pal,
+                brightness = bright,
+                themeSel = themeSel,
+                onBrightness = {
+                    bright = it
+                    prefs.brightness = it
+                    onBrightness(it / 100f)
+                },
+                onTheme = {
+                    themeSel = it
+                    prefs.theme = it
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun Wallpaper(res: Int, alpha: Float, progress: Float) {
+    Box(
+        Modifier
+            .fillMaxHeight()
+            .wrapContentWidth(Alignment.Start, unbounded = true)
+            .width(1144.dp)
+            .graphicsLayer {
+                translationX = -120f * density * progress
+                this.alpha = alpha
+            },
+    ) {
+        Image(painterResource(res), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
+}
+
+// ---------------------------------------------------------------- Barre de gauche
+
+@Composable
+private fun SideBar(
+    pal: Pal,
+    progress: Float,
+    brightOpen: Boolean,
+    onBright: () -> Unit,
+    onCarLink: () -> Unit,
+    onSettings: () -> Unit,
+    onTogglePage: () -> Unit,
+) {
+    Column(
+        Modifier.width(96.dp).fillMaxHeight().background(pal.bar).padding(vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            BarButton(
+                Brush.linearGradient(listOf(Color(0xFFFFBF4D), Color(0xFFFF8A00))),
+                ring = if (brightOpen) Color(0x8CFF9F0A) else null,
+                onClick = onBright,
+            ) { Glyph(SUN, Color.White, 34.dp) }
+            BarButton(
+                Brush.linearGradient(listOf(Color(0xFF8B7CFF), Color(0xFF4B3AE0))),
+                onClick = onCarLink,
+            ) { Glyph(PHONE, Color.White, 34.dp) }
+            BarButton(
+                Brush.linearGradient(listOf(Color(0xFFA3A9B6), Color(0xFF656C7B))),
+                onClick = onSettings,
+            ) { Glyph(SLIDERS, Color.White, 34.dp) }
+        }
+        Box(
+            Modifier
+                .size(64.dp)
+                .tap(onTogglePage)
+                .clip(Squircle)
+                .background(pal.tile)
+                .border(1.dp, pal.hair, Squircle),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.graphicsLayer {
+                    alpha = 1f - progress
+                    scaleX = 1f - 0.4f * progress
+                    scaleY = 1f - 0.4f * progress
+                },
+            ) { GridGlyph(pal.ink, 32.dp) }
+            Box(
+                Modifier.graphicsLayer {
+                    alpha = progress
+                    scaleX = 0.6f + 0.4f * progress
+                    scaleY = 0.6f + 0.4f * progress
+                },
+            ) { Glyph(HOUSE, pal.ink, 32.dp, 1.8f) }
+        }
+    }
+}
+
+@Composable
+private fun BarButton(
+    brush: Brush,
+    ring: Color? = null,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        Modifier
+            .size(64.dp)
+            .tap(onClick)
+            .clip(Squircle)
+            .background(brush)
+            .then(if (ring != null) Modifier.border(3.dp, ring, Squircle) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+@Composable
+private fun BrightPopover(
+    pal: Pal,
+    brightness: Int,
+    themeSel: String,
+    onBrightness: (Int) -> Unit,
+    onTheme: (String) -> Unit,
+) {
+    val shape = RoundedCornerShape(26.dp)
+    Column(
+        Modifier
+            .offset(x = 108.dp, y = 24.dp)
+            .width(330.dp)
+            .clip(shape)
+            .background(pal.pop)
+            .border(1.dp, pal.hair, shape)
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Glyph(SUN_SMALL, pal.dim, 22.dp, 1.8f)
+            Slider(
+                value = brightness.toFloat(),
+                onValueChange = { onBrightness(it.toInt()) },
+                valueRange = 5f..100f,
+                modifier = Modifier.weight(1f),
+                colors = SliderDefaults.colors(
+                    thumbColor = Color(0xFFFF9F0A),
+                    activeTrackColor = Color(0xFFFF9F0A),
+                    inactiveTrackColor = pal.ink.copy(alpha = 0.2f),
+                ),
+            )
+            Glyph(SUN, pal.ink, 30.dp, 1.8f)
+        }
+        val inner = RoundedCornerShape(14.dp)
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(pal.tile).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            listOf("auto" to "Auto", "jour" to "Jour", "nuit" to "Nuit").forEach { (id, label) ->
+                val selected = themeSel == id
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .tap { onTheme(id) }
+                        .clip(inner)
+                        .background(if (selected) pal.ink else Color.Transparent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        label,
+                        style = ts(if (selected) pal.onAccent else pal.ink, 15, FontWeight.SemiBold, align = TextAlign.Center),
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Page d'accueil
+
+@Composable
+private fun HomePage(
+    pal: Pal,
+    showGlow: Boolean,
+    glowOn: Boolean,
+    glowColor: Color,
+    glowLevel: Int,
+    onToggleGlow: () -> Unit,
+    onPower: () -> Unit,
+    onColor: (Color) -> Unit,
+    onLevel: (Int) -> Unit,
+    media: MediaWatcher,
+    speed: Int,
+    onMediaAccess: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxSize().padding(start = 24.dp, top = 24.dp, end = 28.dp, bottom = 36.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        CarCard(
+            Modifier.weight(1.25f).fillMaxHeight(),
+            pal, showGlow, glowOn, glowColor, glowLevel, onToggleGlow, onPower, onColor, onLevel,
+        )
+        Column(
+            Modifier.weight(1f).fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            MusicCard(Modifier.weight(1f).fillMaxWidth(), pal, media, onMediaAccess)
+            SpeedCard(Modifier.fillMaxWidth().height(150.dp), pal, speed)
+        }
+    }
+}
+
+@Composable
+private fun CarCard(
+    modifier: Modifier,
+    pal: Pal,
+    showGlow: Boolean,
+    glowOn: Boolean,
+    glowColor: Color,
+    glowLevel: Int,
+    onToggleGlow: () -> Unit,
+    onPower: () -> Unit,
+    onColor: (Color) -> Unit,
+    onLevel: (Int) -> Unit,
+) {
+    val shape = RoundedCornerShape(28.dp)
+    val pad by animateDpAsState(if (showGlow) 124.dp else 0.dp, tween(300), label = "carPad")
+    Box(modifier.clip(shape).background(pal.tile).border(1.dp, pal.hair, shape)) {
+        Box(
+            Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 22.dp).padding(bottom = pad),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.fillMaxWidth().aspectRatio(460f / 196f)) {
+                CarView(pal, glowOn, glowColor, glowLevel, Modifier.fillMaxSize())
+                // Zone sous la voiture : un appui ouvre le réglage de l'éclairage.
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth(0.96f)
+                        .fillMaxHeight(0.26f)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                            onToggleGlow()
+                        },
+                )
+            }
+        }
+        if (showGlow) {
+            GlowPanel(
+                Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                pal, glowOn, glowColor, glowLevel, onPower, onColor, onLevel,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GlowPanel(
+    modifier: Modifier,
+    pal: Pal,
+    on: Boolean,
+    color: Color,
+    level: Int,
+    onPower: () -> Unit,
+    onColor: (Color) -> Unit,
+    onLevel: (Int) -> Unit,
+) {
+    val shape = RoundedCornerShape(24.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .background(pal.pop)
+            .border(1.dp, pal.hair, shape)
+            .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .tap(onPower)
+                    .clip(CircleShape)
+                    .background(if (on) color else pal.tile),
+                contentAlignment = Alignment.Center,
+            ) { Glyph(POWER, if (on) Color(0xFF0B0D14) else pal.ink, 22.dp, 2f) }
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
+                Swatches.forEach { (_, hex) ->
+                    val c = Color(hex)
+                    val selected = c == color
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .tap { onColor(c) }
+                            .clip(CircleShape)
+                            .background(c)
+                            .border(
+                                if (selected) 2.dp else 1.dp,
+                                if (selected) pal.ink else Color.Gray.copy(alpha = 0.35f),
+                                CircleShape,
+                            ),
+                    )
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Glyph(SUN_SMALL, pal.dim, 20.dp, 1.8f)
+            Slider(
+                value = level.toFloat(),
+                onValueChange = { onLevel(it.toInt()) },
+                valueRange = 0f..100f,
+                modifier = Modifier.weight(1f),
+                colors = SliderDefaults.colors(
+                    thumbColor = color,
+                    activeTrackColor = color,
+                    inactiveTrackColor = pal.ink.copy(alpha = 0.2f),
+                ),
+            )
+            Glyph(SUN, pal.ink, 26.dp, 1.8f)
+        }
+    }
+}
+
+@Composable
+private fun MusicCard(modifier: Modifier, pal: Pal, media: MediaWatcher, onAccess: () -> Unit) {
+    val shape = RoundedCornerShape(28.dp)
+    Column(
+        modifier.clip(shape).background(pal.tile).border(1.dp, pal.hair, shape).padding(20.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .then(
+                    if (!media.access) {
+                        Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                            onAccess()
+                        }
+                    } else Modifier,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(148.dp)
+                    .clip(Squircle)
+                    .background(Brush.linearGradient(listOf(Color(0xFFFF6A8A), Color(0xFFE0204A)))),
+                contentAlignment = Alignment.Center,
+            ) {
+                val art = media.art
+                if (art != null) {
+                    Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                } else {
+                    Glyph(NOTE, Color.White, 70.dp, 1.5f)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val title = when {
+                    !media.access -> "Autoriser l'accès à la musique"
+                    media.title.isNotEmpty() -> media.title
+                    else -> "Aucune lecture"
+                }
+                val artist = if (!media.access) "Touche ici" else media.artist
+                BasicText(
+                    title,
+                    style = ts(pal.ink, 24, FontWeight.SemiBold, lineHeight = 29.sp),
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (artist.isNotEmpty()) {
+                    BasicText(artist, style = ts(pal.dim, 18), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().height(76.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+        ) {
+            Box(
+                Modifier.size(68.dp).tap { media.previous() }.clip(CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Glyph(PREV, pal.ink, 34.dp, 1.8f) }
+            Box(
+                Modifier.size(76.dp).tap { media.playPause() }.clip(CircleShape).background(pal.ink),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (media.playing) Glyph(PAUSE, pal.onAccent, 34.dp, 3.2f)
+                else Glyph(PLAY, pal.onAccent, 34.dp, 1.6f, fill = true)
+            }
+            Box(
+                Modifier.size(68.dp).tap { media.next() }.clip(CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Glyph(NEXT, pal.ink, 34.dp, 1.8f) }
+        }
+    }
+}
+
+@Composable
+private fun SpeedCard(modifier: Modifier, pal: Pal, speed: Int) {
+    val shape = RoundedCornerShape(28.dp)
+    Box(
+        modifier.clip(shape).background(pal.tile).border(1.dp, pal.hair, shape).padding(horizontal = 24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            BasicText(
+                "$speed",
+                modifier = Modifier.alignByBaseline(),
+                style = TextStyle(
+                    color = pal.ink,
+                    fontSize = 104.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 104.sp,
+                    letterSpacing = (-0.04).em,
+                    fontFeatureSettings = "tnum",
+                ),
+            )
+            BasicText(
+                "km/h",
+                modifier = Modifier.alignByBaseline(),
+                style = ts(pal.dim, 26),
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Page des applications
+
+@Composable
+private fun AppsPage(
+    pal: Pal,
+    apps: List<AppEntry>,
+    prefs: Prefs,
+    onLaunch: (AppEntry) -> Unit,
+    onOldHome: () -> Unit,
+) {
+    var order by remember { mutableStateOf(prefs.order) }
+    var hidden by remember { mutableStateOf(prefs.hidden) }
+    var editing by remember { mutableStateOf(false) }
+    var sel by remember { mutableStateOf<String?>(null) }
+
+    val list = remember(apps, order, hidden) { Apps.arrange(apps, order, hidden) }
+
+    fun commit(newOrder: List<String>, newHidden: Set<String>) {
+        order = newOrder
+        hidden = newHidden
+        prefs.order = newOrder
+        prefs.hidden = newHidden
+    }
+
+    val wiggle = rememberInfiniteTransition(label = "wiggle")
+    val rot by wiggle.animateFloat(
+        initialValue = -1.6f,
+        targetValue = 1.6f,
+        animationSpec = infiniteRepeatable(tween(260, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "rot",
+    )
+
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(7),
+            modifier = Modifier.fillMaxSize().padding(start = 24.dp, top = 24.dp, end = 28.dp, bottom = 36.dp),
+            contentPadding = PaddingValues(top = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(list, key = { it.key }) { app ->
+                AppCell(
+                    app = app,
+                    pal = pal,
+                    editing = editing,
+                    selected = sel == app.key,
+                    rot = rot,
+                    onTap = {
+                        if (!editing) {
+                            onLaunch(app)
+                        } else {
+                            val current = sel
+                            when {
+                                current == null -> sel = app.key
+                                current == app.key -> sel = null
+                                else -> {
+                                    val keys = list.map { it.key }.toMutableList()
+                                    keys.remove(current)
+                                    keys.add(keys.indexOf(app.key), current)
+                                    commit(keys, hidden)
+                                    sel = null
+                                }
+                            }
+                        }
+                    },
+                    onRemove = {
+                        commit(list.map { it.key } - app.key, hidden + app.key)
+                        sel = null
+                    },
+                )
+            }
+        }
+
+        if (editing) {
+            BasicText(
+                "Touche une appli, puis sa nouvelle place. Le « − » la retire de l'écran.",
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 24.dp, bottom = 9.dp),
+                style = ts(pal.dim, 14),
+            )
+        }
+        Row(
+            Modifier.align(Alignment.BottomEnd).padding(end = 28.dp, bottom = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (!editing) {
+                Pill("Ancien accueil", pal.tile, pal.ink, pal.hair, onOldHome)
+            }
+            if (editing && (hidden.isNotEmpty() || order.isNotEmpty())) {
+                Pill("Tout remettre", pal.tile, pal.ink, pal.hair) {
+                    commit(emptyList(), emptySet())
+                    sel = null
+                }
+            }
+            Pill(
+                if (editing) "Terminé" else "Modifier",
+                if (editing) pal.ink else pal.tile,
+                if (editing) pal.onAccent else pal.ink,
+                pal.hair,
+            ) {
+                editing = !editing
+                sel = null
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppCell(
+    app: AppEntry,
+    pal: Pal,
+    editing: Boolean,
+    selected: Boolean,
+    rot: Float,
+    onTap: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Box(
+        Modifier.fillMaxWidth().graphicsLayer { rotationZ = if (editing) rot else 0f },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            Modifier.tap(onTap),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Image(
+                app.icon,
+                null,
+                Modifier
+                    .size(68.dp)
+                    .then(if (selected) Modifier.border(3.dp, pal.ink, Squircle) else Modifier),
+            )
+            BasicText(
+                app.label,
+                modifier = Modifier.fillMaxWidth(),
+                style = ts(pal.ink, 15, align = TextAlign.Center),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (editing) {
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(x = (-31).dp, y = (-4).dp)
+                    .size(26.dp)
+                    .tap(onRemove)
+                    .clip(CircleShape)
+                    .background(Color(0xFFFF453A)),
+                contentAlignment = Alignment.Center,
+            ) { Glyph(MINUS, Color.White, 16.dp, 3f) }
+        }
+    }
+}
+
+@Composable
+private fun Pill(label: String, bg: Color, ink: Color, border: Color, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(15.dp)
+    Box(
+        Modifier
+            .height(30.dp)
+            .tap(onClick)
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, border, shape)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(label, style = ts(ink, 14, FontWeight.SemiBold))
+    }
+}
