@@ -23,21 +23,25 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: Vérifier le secret de signature
+      - name: Choisir le type de compilation
         shell: bash
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_PASSWORD" ]; then
-            echo "::error title=Secret manquant::Ajoute le secret KEYSTORE_PASSWORD dans Settings > Secrets and variables > Actions, puis relance."
-            exit 1
+            echo "TASK=assembleDebug" >> "$GITHUB_ENV"
+            echo "PUBLISH=false" >> "$GITHUB_ENV"
+            echo "::warning title=Secret manquant::KEYSTORE_PASSWORD n'existe pas encore : compilation de contrôle seulement, rien n'est publié."
+          else
+            echo "TASK=assembleRelease" >> "$GITHUB_ENV"
+            echo "PUBLISH=true" >> "$GITHUB_ENV"
           fi
 
       - name: Compiler
         shell: bash
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-        run: gradle --no-daemon --console=plain assembleRelease 2>&1 | tee build.log
+        run: gradle --no-daemon --console=plain "$TASK" 2>&1 | tee build.log
 
       - name: Résumé des erreurs
         if: failure()
@@ -50,6 +54,7 @@ jobs:
           echo "::error title=Compilation::${ERR}"
 
       - name: Publier l'APK
+        if: env.PUBLISH == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
