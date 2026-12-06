@@ -228,6 +228,7 @@ fun LauncherScreen(
     onLaunch: (AppEntry) -> Unit,
     onCarLink: () -> Unit,
     onSettings: () -> Unit,
+    updater: Updater,
     onOldHome: () -> Unit,
     onBrightness: (Float) -> Unit,
     onMediaAccess: () -> Unit,
@@ -320,7 +321,14 @@ fun LauncherScreen(
                         onMediaAccess = onMediaAccess,
                     )
                 } else {
-                    AppsPage(pal = pal, apps = apps, prefs = prefs, onLaunch = onLaunch, onOldHome = onOldHome)
+                    AppsPage(
+                        pal = pal,
+                        apps = apps,
+                        prefs = prefs,
+                        updater = updater,
+                        onLaunch = onLaunch,
+                        onOldHome = onOldHome,
+                    )
                 }
             }
         }
@@ -761,6 +769,7 @@ private fun AppsPage(
     pal: Pal,
     apps: List<AppEntry>,
     prefs: Prefs,
+    updater: Updater,
     onLaunch: (AppEntry) -> Unit,
     onOldHome: () -> Unit,
 ) {
@@ -839,6 +848,10 @@ private fun AppsPage(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (!editing) {
+                Pill(
+                    updater.status.ifEmpty { "Mettre à jour" },
+                    pal.tile, pal.ink, pal.hair,
+                ) { updater.check() }
                 Pill("Ancien accueil", pal.tile, pal.ink, pal.hair, onOldHome)
             }
             if (editing && (hidden.isNotEmpty() || order.isNotEmpty())) {

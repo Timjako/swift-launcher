@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var prefs: Prefs
     private lateinit var media: MediaWatcher
     private lateinit var speed: SpeedWatcher
+    private lateinit var updater: Updater
 
     private var apps by mutableStateOf<List<AppEntry>>(emptyList())
     private var homeTick by mutableIntStateOf(0)
@@ -45,6 +46,7 @@ class MainActivity : ComponentActivity() {
         prefs = Prefs(this)
         media = MediaWatcher(applicationContext)
         speed = SpeedWatcher(applicationContext)
+        updater = Updater(applicationContext)
 
         setContent {
             val systemDark = isSystemInDarkTheme()
@@ -59,6 +61,7 @@ class MainActivity : ComponentActivity() {
                         speed = speed.kmh,
                         systemDark = systemDark,
                         homeTick = homeTick,
+                        updater = updater,
                         onLaunch = { launch(it.component) },
                         onCarLink = { openByLabel("car link") },
                         onSettings = { startSafely(Intent(Settings.ACTION_SETTINGS)) },

@@ -16,6 +16,11 @@ https://github.com/Timjako/swift-launcher/releases/latest/download/swift-launche
 Puis choisir « Swift Launcher » dans Paramètres > Applications par défaut > Appli d'accueil.
 Pour revenir en arrière, cocher de nouveau l'ancien accueil (iCarLauncher).
 
+## Mettre à jour
+
+Sur la page des applications, le bouton « Mettre à jour » vérifie la dernière release, télécharge l'APK et lance l'installation.
+Android demande d'autoriser une fois l'installation depuis Swift Launcher.
+
 ## Compiler
 
 Chaque modification poussée sur `main` lance la compilation (onglet Actions) et remplace la release `latest`.
