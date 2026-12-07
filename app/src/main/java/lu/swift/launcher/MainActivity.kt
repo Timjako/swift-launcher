@@ -99,7 +99,8 @@ class MainActivity : ComponentActivity() {
                         onCarLink = { openByLabel("car link") },
                         onSettings = { startSafely(Intent(Settings.ACTION_SETTINGS)) },
                         onOldHome = { openOldHome() },
-                        autoStartText = autoStartText(),
+                        autoSub = autoSub(),
+                        autoLevel = autoLevel(),
                         onAutoStart = { toggleAutoStart() },
                         onBrightness = { setBrightness(it) },
                     )
@@ -149,12 +150,19 @@ class MainActivity : ComponentActivity() {
 
     // ------------------------------------------------------------ Démarrage automatique
 
-    private fun autoStartText(): String = when {
-        !overlayOk -> "Démarrage auto : à activer"
-        !autoOn -> "Démarrage auto : coupé"
-        lastBoot == 0L -> "Démarrage auto : activé"
-        else -> "Démarrage auto : activé (dernier " +
-            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(lastBoot)) + ")"
+    /** Ligne d'état sous l'icône : à activer, coupé, ou activé avec l'heure du dernier démarrage vu. */
+    private fun autoSub(): String = when {
+        !overlayOk -> "À activer"
+        !autoOn -> "Coupé"
+        lastBoot == 0L -> "Activé"
+        else -> "Activé · " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(lastBoot))
+    }
+
+    /** Pastille de couleur : 2 vert (actif), 1 orange (autorisation manquante), 0 gris (coupé). */
+    private fun autoLevel(): Int = when {
+        !overlayOk -> 1
+        !autoOn -> 0
+        else -> 2
     }
 
     private fun toggleAutoStart() {

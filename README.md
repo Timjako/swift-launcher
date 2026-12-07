@@ -5,7 +5,7 @@ Accueil perso pour l'autoradio Android de la Suzuki Swift Sport.
 - Page d'accueil : voiture avec éclairage réglable, musique (désactivée pour l'instant), vitesse.
 - Page des applications : on glisse vers la gauche, ou on touche le bouton en bas de la barre.
 - Barre de gauche : luminosité (avec choix Auto / Jour / Nuit), Car Link, Paramètres, applications.
-- Bouton « Ancien accueil » sur la page des applications.
+- « Mise à jour », « Démarrage auto », « Ancien accueil » et « Organiser » se rangent à la suite des applis, comme des applis.
 
 ## Installer
 
@@ -18,7 +18,7 @@ Pour revenir en arrière, cocher de nouveau l'ancien accueil (iCarLauncher).
 
 ## Mettre à jour
 
-Sur la page des applications, le bouton « Mettre à jour » vérifie la dernière release, télécharge l'APK et lance l'installation.
+Sur la page des applications, l'icône « Mise à jour » vérifie la dernière release, télécharge l'APK et lance l'installation.
 Android demande d'autoriser une fois l'installation depuis Swift Launcher.
 
 ## Démarrage automatique
@@ -26,8 +26,8 @@ Android demande d'autoriser une fois l'installation depuis Swift Launcher.
 Sur certains autoradios, le système relance son propre accueil à chaque démarrage, même quand un autre est choisi par défaut.
 Swift Launcher se remet alors devant tout seul : tout de suite, puis 10 s et 30 s plus tard.
 Android l'exige : l'autorisation « Afficher par-dessus les autres applis » doit être donnée une fois.
-La pastille « Démarrage auto » de la page des applications ouvre ce réglage, puis sert d'interrupteur.
-Elle indique l'heure du dernier démarrage vu. Pour tout couper : retirer l'autorisation dans les réglages d'Android.
+L'icône « Démarrage auto », à la suite des applis dans la page des applications, ouvre ce réglage, puis sert d'interrupteur.
+Elle indique l'heure du dernier démarrage de l'autoradio vu par l'appli. Pour tout couper : retirer l'autorisation dans les réglages d'Android.
 
 ## Si l'appli plante
 

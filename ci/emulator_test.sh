@@ -96,21 +96,41 @@ read -r BX BY TX TY GX GY <<< "${COORDS:-48 80 48 544 358 375}"
 note "Boutons : luminosité ($BX,$BY) applications ($TX,$TY) éclairage ($GX,$GY)"
 
 # ------------------------------------------------------------------ Parcours
+clickables() {
+  adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
+  adb pull /sdcard/u.xml "$OUT/u.xml" >/dev/null 2>&1
+  grep -o 'clickable="true"' "$OUT/u.xml" 2>/dev/null | wc -l
+}
+
+# Un appui à côté d'un réglage ouvert doit le refermer (on touche la carte de vitesse, sans bouton).
+closes_on_outside_tap() {
+  local name="$1" before after
+  before=$(clickables)
+  adb shell input tap 800 490; sleep 2
+  after=$(clickables)
+  note "$name : $before éléments cliquables ouvert, $after après un appui à côté."
+  if [ "$before" -gt 0 ] && [ "$after" -ge "$before" ]; then
+    fail "le réglage « $name » ne se ferme pas quand on touche à côté"
+  fi
+}
+
 adb shell input tap "$TX" "$TY";  sleep 2; shot 02-applications
 alive || fail "plantage en ouvrant la page des applications"
 adb shell input tap "$TX" "$TY";  sleep 2
 adb shell input tap "$GX" "$GY";  sleep 2; shot 03-eclairage
 alive || fail "plantage en ouvrant le réglage de l'éclairage"
-adb shell input keyevent KEYCODE_BACK; sleep 1
+closes_on_outside_tap "éclairage"; shot 03b-eclairage-ferme
+alive || fail "plantage en refermant le réglage de l'éclairage"
 adb shell input tap "$BX" "$BY";  sleep 2; shot 04-luminosite
 alive || fail "plantage en ouvrant le réglage de la luminosité"
-adb shell input keyevent KEYCODE_BACK; sleep 1
+closes_on_outside_tap "luminosité"; shot 04b-luminosite-ferme
+alive || fail "plantage en refermant le réglage de la luminosité"
 adb shell input swipe 800 300 300 300 250; sleep 2; shot 05-glisser
 adb shell input keyevent KEYCODE_HOME; sleep 2
 
 alive || fail "l'appli ne tourne plus à la fin du parcours"
 crashed && fail "plantage pendant le parcours"
-note "Parcours : accueil, applications, éclairage, luminosité, glissement : aucun plantage."
+note "Parcours : accueil, applications, éclairage, luminosité (fermés d'un appui à côté), glissement : aucun plantage."
 
 # ------------------------------------------------------------------ Démarrage automatique
 # On met l'autre accueil devant, on simule le démarrage de l'autoradio, et Swift Launcher doit revenir devant.

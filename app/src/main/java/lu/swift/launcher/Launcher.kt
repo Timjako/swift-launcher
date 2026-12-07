@@ -14,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,6 +64,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -140,6 +143,10 @@ private const val PLAY = "M8 5.5v13l11-6.5z"
 private const val PAUSE = "M8.5 5.5v13 M15.5 5.5v13"
 private const val POWER = "M12 3v9 M6.6 6.8a8 8 0 1 0 10.8 0"
 private const val MINUS = "M6 12h12"
+private const val DOWNLOAD = "M12 4v10 M7.5 10.5L12 15l4.5-4.5 M5 19h14"
+private const val PENCIL = "M4 20l1-4L16.5 4.5a2 2 0 0 1 3 3L8 19z M14.5 6.5l3 3"
+private const val CHECK = "M5 12.5l4.5 4.5L19 7.5"
+private const val UNDO = "M4 12a8 8 0 1 0 2.6-5.9 M4 4v5h5"
 
 @Composable
 private fun Glyph(
@@ -205,6 +212,9 @@ private fun Modifier.tap(onClick: () -> Unit): Modifier {
         .clickable(interactionSource = source, indication = null, onClick = onClick)
 }
 
+/** Absorbe les appuis : ils ne traversent pas jusqu'au fond qui referme le réglage. */
+private fun Modifier.swallowTaps(): Modifier = pointerInput(Unit) { detectTapGestures { } }
+
 private val Swatches = listOf(
     "Blanc" to 0xFFFFFFFF,
     "Bleu" to 0xFF3DA5FF,
@@ -232,7 +242,8 @@ fun LauncherScreen(
     onSettings: () -> Unit,
     updater: Updater,
     onOldHome: () -> Unit,
-    autoStartText: String,
+    autoSub: String,
+    autoLevel: Int,
     onAutoStart: () -> Unit,
     onBrightness: (Float) -> Unit,
 ) {
@@ -330,7 +341,8 @@ fun LauncherScreen(
                         updater = updater,
                         onLaunch = onLaunch,
                         onOldHome = onOldHome,
-                        autoStartText = autoStartText,
+                        autoSub = autoSub,
+                        autoLevel = autoLevel,
                         onAutoStart = onAutoStart,
                     )
                 }
@@ -473,6 +485,7 @@ private fun BrightPopover(
             .clip(shape)
             .background(pal.pop)
             .border(1.dp, pal.hair, shape)
+            .swallowTaps()
             .padding(horizontal = 24.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -533,20 +546,45 @@ private fun HomePage(
     media: MediaWatcher,
     speed: Int,
 ) {
-    Row(
-        Modifier.fillMaxSize().padding(start = 24.dp, top = 24.dp, end = 28.dp, bottom = 36.dp),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        CarCard(
-            Modifier.weight(1.25f).fillMaxHeight(),
-            pal, showGlow, glowOn, glowColor, glowLevel, onToggleGlow, onPower, onColor, onLevel,
-        )
-        Column(
-            Modifier.weight(1f).fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+    Box(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxSize().padding(start = 24.dp, top = 24.dp, end = 28.dp, bottom = 36.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            MusicCard(Modifier.weight(1f).fillMaxWidth(), pal, media)
-            SpeedCard(Modifier.fillMaxWidth().height(150.dp), pal, speed)
+            CarCard(
+                Modifier.weight(1.25f).fillMaxHeight(),
+                pal, showGlow, glowOn, glowColor, glowLevel, onToggleGlow,
+            )
+            Column(
+                Modifier.weight(1f).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                MusicCard(Modifier.weight(1f).fillMaxWidth(), pal, media)
+                SpeedCard(Modifier.fillMaxWidth().height(150.dp), pal, speed)
+            }
+        }
+        if (showGlow) {
+            // Un appui en dehors du réglage de l'éclairage le referme, sans activer ce qui se trouve dessous.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                        onToggleGlow()
+                    },
+            )
+            // Même découpage que ci-dessus, pour que le réglage retombe au bas de la carte de la voiture.
+            Row(
+                Modifier.fillMaxSize().padding(start = 24.dp, top = 24.dp, end = 28.dp, bottom = 36.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                Box(Modifier.weight(1.25f).fillMaxHeight()) {
+                    GlowPanel(
+                        Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                        pal, glowOn, glowColor, glowLevel, onPower, onColor, onLevel,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+            }
         }
     }
 }
@@ -560,9 +598,6 @@ private fun CarCard(
     glowColor: Color,
     glowLevel: Int,
     onToggleGlow: () -> Unit,
-    onPower: () -> Unit,
-    onColor: (Color) -> Unit,
-    onLevel: (Int) -> Unit,
 ) {
     val shape = RoundedCornerShape(28.dp)
     val pad by animateDpAsState(if (showGlow) 124.dp else 0.dp, tween(300), label = "carPad")
@@ -585,12 +620,6 @@ private fun CarCard(
                 )
             }
         }
-        if (showGlow) {
-            GlowPanel(
-                Modifier.align(Alignment.BottomCenter).padding(16.dp),
-                pal, glowOn, glowColor, glowLevel, onPower, onColor, onLevel,
-            )
-        }
     }
 }
 
@@ -611,6 +640,7 @@ private fun GlowPanel(
             .clip(shape)
             .background(pal.pop)
             .border(1.dp, pal.hair, shape)
+            .swallowTaps()
             .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -763,7 +793,8 @@ private fun AppsPage(
     updater: Updater,
     onLaunch: (AppEntry) -> Unit,
     onOldHome: () -> Unit,
-    autoStartText: String,
+    autoSub: String,
+    autoLevel: Int,
     onAutoStart: () -> Unit,
 ) {
     var order by remember { mutableStateOf(prefs.order) }
@@ -772,6 +803,12 @@ private fun AppsPage(
     var sel by remember { mutableStateOf<String?>(null) }
 
     val list = remember(apps, order, hidden) { Apps.arrange(apps, order, hidden) }
+
+    // La touche Retour termine l'organisation des applis.
+    BackHandler(enabled = editing) {
+        editing = false
+        sel = null
+    }
 
     fun commit(newOrder: List<String>, newHidden: Set<String>) {
         order = newOrder
@@ -827,42 +864,71 @@ private fun AppsPage(
                     },
                 )
             }
+
+            // Les réglages de l'appli se rangent à la suite des applis, comme des applis.
+            if (!editing) {
+                item(key = "sys-update") {
+                    SysCell(
+                        "Mise à jour", updater.status, DOWNLOAD,
+                        listOf(0xFF4DA3FF, 0xFF1E6BE0), null, pal,
+                    ) { updater.check() }
+                }
+                item(key = "sys-auto") {
+                    val badge = when (autoLevel) {
+                        2 -> Color(0xFF34C759)
+                        1 -> Color(0xFFFFB02E)
+                        else -> Color(0xFF8E8E93)
+                    }
+                    SysCell(
+                        "Démarrage auto", autoSub, POWER,
+                        listOf(0xFF4AE27C, 0xFF1FA85A), badge, pal, onAutoStart,
+                    )
+                }
+                item(key = "sys-old") {
+                    SysCell(
+                        "Ancien accueil", "", HOUSE,
+                        listOf(0xFFA3A9B6, 0xFF656C7B), null, pal, onOldHome,
+                    )
+                }
+                item(key = "sys-edit") {
+                    SysCell(
+                        "Organiser", "", PENCIL,
+                        listOf(0xFF35D0C0, 0xFF0E8F86), null, pal,
+                    ) {
+                        editing = true
+                        sel = null
+                    }
+                }
+            } else {
+                if (hidden.isNotEmpty() || order.isNotEmpty()) {
+                    item(key = "sys-reset") {
+                        SysCell(
+                            "Tout remettre", "", UNDO,
+                            listOf(0xFFA3A9B6, 0xFF656C7B), null, pal,
+                        ) {
+                            commit(emptyList(), emptySet())
+                            sel = null
+                        }
+                    }
+                }
+                item(key = "sys-done") {
+                    SysCell(
+                        "Terminé", "", CHECK,
+                        listOf(0xFF4AE27C, 0xFF1FA85A), null, pal,
+                    ) {
+                        editing = false
+                        sel = null
+                    }
+                }
+            }
         }
 
         if (editing) {
             BasicText(
-                "Touche une appli, puis sa nouvelle place. Le « − » la retire de l'écran.",
+                "Touche une appli, puis sa nouvelle place. Le « − » la retire de l'écran. « Retour » ou « Terminé » pour finir.",
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 24.dp, bottom = 9.dp),
                 style = ts(pal.dim, 14),
             )
-        }
-        Row(
-            Modifier.align(Alignment.BottomEnd).padding(end = 28.dp, bottom = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (!editing) {
-                Pill(
-                    updater.status.ifEmpty { "Mettre à jour" },
-                    pal.tile, pal.ink, pal.hair,
-                ) { updater.check() }
-                Pill(autoStartText, pal.tile, pal.ink, pal.hair, onAutoStart)
-                Pill("Ancien accueil", pal.tile, pal.ink, pal.hair, onOldHome)
-            }
-            if (editing && (hidden.isNotEmpty() || order.isNotEmpty())) {
-                Pill("Tout remettre", pal.tile, pal.ink, pal.hair) {
-                    commit(emptyList(), emptySet())
-                    sel = null
-                }
-            }
-            Pill(
-                if (editing) "Terminé" else "Modifier",
-                if (editing) pal.ink else pal.tile,
-                if (editing) pal.onAccent else pal.ink,
-                pal.hair,
-            ) {
-                editing = !editing
-                sel = null
-            }
         }
     }
 }
@@ -916,19 +982,59 @@ private fun AppCell(
     }
 }
 
+/** Une action de l'appli, présentée comme une appli : pastille de couleur, nom, et une ligne d'état éventuelle. */
 @Composable
-private fun Pill(label: String, bg: Color, ink: Color, border: Color, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(15.dp)
-    Box(
-        Modifier
-            .height(30.dp)
-            .tap(onClick)
-            .clip(shape)
-            .background(bg)
-            .border(1.dp, border, shape)
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        BasicText(label, style = ts(ink, 14, FontWeight.SemiBold))
+private fun SysCell(
+    label: String,
+    sub: String,
+    glyph: String,
+    colors: List<Long>,
+    badge: Color?,
+    pal: Pal,
+    onTap: () -> Unit,
+) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.tap(onTap),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(Modifier.size(68.dp)) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clip(Squircle)
+                        .background(Brush.linearGradient(colors.map { Color(it) })),
+                    contentAlignment = Alignment.Center,
+                ) { Glyph(glyph, Color.White, 36.dp, 1.9f) }
+                if (badge != null) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 4.dp, y = (-4).dp)
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(badge)
+                            .border(2.dp, Color.White.copy(alpha = 0.9f), CircleShape),
+                    )
+                }
+            }
+            BasicText(
+                label,
+                modifier = Modifier.fillMaxWidth(),
+                style = ts(pal.ink, 15, align = TextAlign.Center),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (sub.isNotEmpty()) {
+                BasicText(
+                    sub,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = ts(pal.dim, 12, align = TextAlign.Center),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
