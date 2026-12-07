@@ -98,6 +98,16 @@ class Prefs(ctx: Context) {
         get() = sp.getLong("lastBoot", 0L)
         set(v) { sp.edit().putLong("lastBoot", v).apply() }
 
+    /** La garde remet Swift Launcher devant quand l'accueil d'origine passe devant (bouton Accueil de l'autoradio). */
+    var guard: Boolean
+        get() = sp.getBoolean("guard", true)
+        set(v) { sp.edit().putBoolean("guard", v).apply() }
+
+    /** Jusqu'à quand la garde se tait (millisecondes), 0 si elle n'est pas en pause. */
+    var guardPause: Long
+        get() = sp.getLong("guardPause", 0L)
+        set(v) { sp.edit().putLong("guardPause", v).apply() }
+
     var order: List<String>
         get() = (sp.getString("order", "") ?: "").split("\n").filter { it.isNotEmpty() }
         set(v) { sp.edit().putString("order", v.joinToString("\n")).apply() }

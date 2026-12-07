@@ -39,6 +39,8 @@ object AutoStart {
         val app = ctx.applicationContext
         val prefs = Prefs(app)
         prefs.lastBoot = System.currentTimeMillis()
+        HomeGuard.resume(app)
+        HomeGuard.sync(app)
         if (!prefs.autoStart) return
         bringToFront(app)
         schedule(app, 10_000L, 1)
@@ -69,6 +71,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         try {
             if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                HomeGuard.sync(context)
                 if (Prefs(context).autoStart) AutoStart.bringToFront(context)
             } else {
                 AutoStart.onBoot(context)

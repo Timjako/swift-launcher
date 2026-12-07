@@ -188,6 +188,38 @@ fi
 crashed && fail "plantage pendant le test du glisser-déposer"
 adb shell input keyevent KEYCODE_HOME; sleep 2
 
+# ------------------------------------------------------------------ Bouton Accueil (garde)
+# L'autoradio ouvre son propre accueil quand on touche le bouton Accueil. Avec les deux autorisations données,
+# Swift Launcher doit reprendre la place tout seul. (Informatif : seul un plantage fait échouer le test.)
+GOLD=$(adb shell pm query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME \
+      | tr -d '\r' | grep '/' | grep -v "$PKG" | head -1)
+adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow
+adb shell appops set "$PKG" GET_USAGE_STATS allow
+if [ -z "$GOLD" ]; then
+  note "Bouton Accueil : non testé (pas d'autre accueil)."
+else
+  adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$GOLD" >/dev/null
+  sleep 3
+  adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$PKG/.MainActivity" >/dev/null
+  sleep 4
+  adb shell dumpsys activity services "$PKG" > "$OUT/services.txt" 2>&1
+  if grep -q "GuardService" "$OUT/services.txt"; then note "Bouton Accueil : la garde tourne."; else note "Bouton Accueil : la garde ne tourne pas."; fi
+  adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$GOLD" >/dev/null
+  sleep 4
+  if top | grep -q "$PKG/"; then
+    note "Bouton Accueil : Swift Launcher a repris la place de l'autre accueil, sans qu'on lui demande."
+  else
+    note "Bouton Accueil : l'autre accueil est resté devant ($(top | head -1 | tr -s ' '))."
+  fi
+  shot 09-bouton-accueil
+  # Une pause volontaire (« Ancien accueil ») ne doit pas être refermée : on ne la teste pas ici, elle est dans l'appli.
+fi
+# La garde s'arrête d'elle-même quand l'accès aux données d'utilisation est retiré ; le test suivant a besoin que l'autre accueil reste devant.
+adb shell appops set "$PKG" GET_USAGE_STATS deny
+sleep 2
+alive || fail "plantage pendant le test de la garde du bouton Accueil"
+crashed && fail "plantage pendant le test de la garde du bouton Accueil"
+
 # ------------------------------------------------------------------ Démarrage automatique
 # On met l'autre accueil devant, on simule le démarrage de l'autoradio, et Swift Launcher doit revenir devant.
 OLD=$(adb shell pm query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME \

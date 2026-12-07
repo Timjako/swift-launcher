@@ -157,6 +157,7 @@ private const val MINUS = "M6 12h12"
 private const val DOWNLOAD = "M12 4v10 M7.5 10.5L12 15l4.5-4.5 M5 19h14"
 private const val PENCIL = "M4 20l1-4L16.5 4.5a2 2 0 0 1 3 3L8 19z M14.5 6.5l3 3"
 private const val CHECK = "M5 12.5l4.5 4.5L19 7.5"
+private const val SHIELD = "M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z M9 12l2 2 4-4"
 private const val UNDO = "M4 12a8 8 0 1 0 2.6-5.9 M4 4v5h5"
 
 @Composable
@@ -256,6 +257,9 @@ fun LauncherScreen(
     autoSub: String,
     autoLevel: Int,
     onAutoStart: () -> Unit,
+    guardSub: String,
+    guardLevel: Int,
+    onGuard: () -> Unit,
     onBrightness: (Float) -> Unit,
 ) {
     var themeSel by remember { mutableStateOf(prefs.theme) }
@@ -375,6 +379,9 @@ fun LauncherScreen(
                         autoSub = autoSub,
                         autoLevel = autoLevel,
                         onAutoStart = onAutoStart,
+                        guardSub = guardSub,
+                        guardLevel = guardLevel,
+                        onGuard = onGuard,
                         drag = drag,
                         barCustom = bar != Prefs.DefaultBar,
                         onResetBar = { setBar(Prefs.DefaultBar) },
@@ -969,6 +976,9 @@ private fun AppsPage(
     autoSub: String,
     autoLevel: Int,
     onAutoStart: () -> Unit,
+    guardSub: String,
+    guardLevel: Int,
+    onGuard: () -> Unit,
     drag: DragController,
     barCustom: Boolean,
     onResetBar: () -> Unit,
@@ -1102,6 +1112,17 @@ private fun AppsPage(
                     SysCell(
                         "Démarrage auto", autoSub, POWER,
                         listOf(0xFF4AE27C, 0xFF1FA85A), badge, pal, onAutoStart,
+                    )
+                }
+                item(key = "sys-guard") {
+                    val badge = when (guardLevel) {
+                        2 -> Color(0xFF34C759)
+                        1 -> Color(0xFFFFB02E)
+                        else -> Color(0xFF8E8E93)
+                    }
+                    SysCell(
+                        "Bouton Accueil", guardSub, SHIELD,
+                        listOf(0xFFFFB02E, 0xFFFF7A00), badge, pal, onGuard,
                     )
                 }
                 item(key = "sys-old") {

@@ -56,6 +56,10 @@ class MainActivity : ComponentActivity() {
     private var autoOn by mutableStateOf(true)
     private var lastBoot by mutableLongStateOf(0L)
 
+    // Garde du bouton Accueil : accès aux données d'utilisation donné ou non, interrupteur.
+    private var usageOk by mutableStateOf(false)
+    private var guardOn by mutableStateOf(true)
+
     private val locationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted && !safeMode) speed.start()
@@ -75,6 +79,7 @@ class MainActivity : ComponentActivity() {
         speed = SpeedWatcher(applicationContext)
         updater = Updater(applicationContext)
         autoOn = prefs.autoStart
+        guardOn = prefs.guard
 
         setContent {
             val systemDark = isSystemInDarkTheme()
@@ -102,6 +107,9 @@ class MainActivity : ComponentActivity() {
                         autoSub = autoSub(),
                         autoLevel = autoLevel(),
                         onAutoStart = { toggleAutoStart() },
+                        guardSub = guardSub(),
+                        guardLevel = guardLevel(),
+                        onGuard = { toggleGuard() },
                         onBrightness = { setBrightness(it) },
                     )
                 }
@@ -126,7 +134,11 @@ class MainActivity : ComponentActivity() {
         media.start()
         if (hasLocationPermission()) speed.start()
         overlayOk = AutoStart.allowed(this)
+        usageOk = HomeGuard.usageAllowed(this)
         lastBoot = prefs.lastBoot
+        // On est revenu dans Swift Launcher : la garde reprend, et elle démarre si les autorisations sont là.
+        HomeGuard.resume(this)
+        HomeGuard.sync(this)
     }
 
     override fun onPause() {
@@ -145,7 +157,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (!safeMode && intent.hasCategory(Intent.CATEGORY_HOME)) homeTick++
+        if (!safeMode && intent.hasCategory(Intent.CATEGORY_HOME)) {
+            homeTick++
+            HomeGuard.sync(this)
+        }
     }
 
     // ------------------------------------------------------------ Démarrage automatique
@@ -181,9 +196,45 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // ------------------------------------------------------------ Bouton Accueil (garde)
+
+    private fun guardSub(): String = when {
+        !overlayOk -> "Active d'abord Démarrage auto"
+        !usageOk -> "À activer"
+        !guardOn -> "Coupé"
+        else -> "Activé"
+    }
+
+    private fun guardLevel(): Int = when {
+        !overlayOk || !usageOk -> 1
+        !guardOn -> 0
+        else -> 2
+    }
+
+    private fun toggleGuard() {
+        when {
+            !AutoStart.allowed(this) -> toggleAutoStart()
+            !HomeGuard.usageAllowed(this) -> {
+                if (!tryStart(HomeGuard.usageSettingsIntent(this)) && !tryStart(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))) {
+                    startSafely(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")),
+                    )
+                    Toast.makeText(this, "Active « Accès aux données d'utilisation » pour Swift Launcher", Toast.LENGTH_LONG).show()
+                }
+            }
+            else -> {
+                guardOn = !guardOn
+                prefs.guard = guardOn
+                HomeGuard.sync(this)
+            }
+        }
+    }
+
     // ------------------------------------------------------------ Mode de secours
 
     private fun enterSafeMode() {
+        // En mode de secours la garde se tait : elle ne doit pas remettre devant une appli qui plante.
+        HomeGuard.pauseFor(this, 30 * 60_000L)
         val old = oldHome()
         if (old != null && tryStart(homeIntent(old))) {
             finish()
@@ -302,8 +353,12 @@ class MainActivity : ComponentActivity() {
     /** Ouvre l'ancien accueil sans toucher à l'appli d'accueil par défaut. */
     private fun openOldHome() {
         val old = oldHome()
-        if (old != null) startSafely(homeIntent(old))
-        else Toast.makeText(this, "Ancien accueil introuvable", Toast.LENGTH_SHORT).show()
+        if (old != null) {
+            HomeGuard.pauseFor(this, 5 * 60_000L)
+            startSafely(homeIntent(old))
+        } else {
+            Toast.makeText(this, "Ancien accueil introuvable", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun setBrightness(v: Float) {
