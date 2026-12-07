@@ -231,7 +231,6 @@ fun LauncherScreen(
     updater: Updater,
     onOldHome: () -> Unit,
     onBrightness: (Float) -> Unit,
-    onMediaAccess: () -> Unit,
 ) {
     var themeSel by remember { mutableStateOf(prefs.theme) }
     val dark = when (themeSel) {
@@ -318,7 +317,6 @@ fun LauncherScreen(
                         },
                         media = media,
                         speed = speed,
-                        onMediaAccess = onMediaAccess,
                     )
                 } else {
                     AppsPage(
@@ -528,7 +526,6 @@ private fun HomePage(
     onLevel: (Int) -> Unit,
     media: MediaWatcher,
     speed: Int,
-    onMediaAccess: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxSize().padding(start = 24.dp, top = 24.dp, end = 28.dp, bottom = 36.dp),
@@ -542,7 +539,7 @@ private fun HomePage(
             Modifier.weight(1f).fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            MusicCard(Modifier.weight(1f).fillMaxWidth(), pal, media, onMediaAccess)
+            MusicCard(Modifier.weight(1f).fillMaxWidth(), pal, media)
             SpeedCard(Modifier.fillMaxWidth().height(150.dp), pal, speed)
         }
     }
@@ -658,22 +655,14 @@ private fun GlowPanel(
 }
 
 @Composable
-private fun MusicCard(modifier: Modifier, pal: Pal, media: MediaWatcher, onAccess: () -> Unit) {
+private fun MusicCard(modifier: Modifier, pal: Pal, media: MediaWatcher) {
     val shape = RoundedCornerShape(28.dp)
     Column(
         modifier.clip(shape).background(pal.tile).border(1.dp, pal.hair, shape).padding(20.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(
-            Modifier
-                .fillMaxWidth()
-                .then(
-                    if (!media.access) {
-                        Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                            onAccess()
-                        }
-                    } else Modifier,
-                ),
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -692,12 +681,8 @@ private fun MusicCard(modifier: Modifier, pal: Pal, media: MediaWatcher, onAcces
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val title = when {
-                    !media.access -> "Autoriser l'accès à la musique"
-                    media.title.isNotEmpty() -> media.title
-                    else -> "Aucune lecture"
-                }
-                val artist = if (!media.access) "Touche ici" else media.artist
+                val title = if (media.title.isNotEmpty()) media.title else "Musique"
+                val artist = if (media.title.isNotEmpty()) media.artist else "Pas encore disponible"
                 BasicText(
                     title,
                     style = ts(pal.ink, 24, FontWeight.SemiBold, lineHeight = 29.sp),

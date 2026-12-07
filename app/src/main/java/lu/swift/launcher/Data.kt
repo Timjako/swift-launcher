@@ -7,10 +7,6 @@ import android.content.Intent
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
-import android.media.MediaMetadata
-import android.media.session.MediaController
-import android.media.session.MediaSessionManager
-import android.media.session.PlaybackState
 import android.os.Bundle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -18,7 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.graphics.drawable.toBitmap
 import kotlin.math.roundToInt
 
@@ -134,102 +129,23 @@ class SpeedWatcher(private val ctx: Context) {
     }
 }
 
-/** Lit la musique en cours (titre, artiste, pochette) et envoie les commandes. */
-class MediaWatcher(private val ctx: Context) {
-    var access by mutableStateOf(false)
-        private set
-    var title by mutableStateOf("")
-        private set
-    var artist by mutableStateOf("")
-        private set
-    var art by mutableStateOf<ImageBitmap?>(null)
-        private set
-    var playing by mutableStateOf(false)
-        private set
+/**
+ * Musique : désactivée pour l'instant.
+ *
+ * Lire le titre et la pochette demande l'accès aux notifications. Google Play Protect bloque
+ * l'installation des applis qui déclarent cette autorisation quand elles viennent de Chrome.
+ * La version qui gérait la musique est dans l'historique git (commit fefa3a2).
+ */
+class MediaWatcher {
+    val access: Boolean = false
+    val title: String = ""
+    val artist: String = ""
+    val art: ImageBitmap? = null
+    val playing: Boolean = false
 
-    private val msm = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
-    private val listenerCn = ComponentName(ctx, MediaListenerService::class.java)
-    private var controller: MediaController? = null
-    private var started = false
-
-    private val controllerCb = object : MediaController.Callback() {
-        override fun onMetadataChanged(metadata: MediaMetadata?) { readMeta(metadata) }
-        override fun onPlaybackStateChanged(state: PlaybackState?) {
-            playing = state?.state == PlaybackState.STATE_PLAYING
-        }
-        override fun onSessionDestroyed() { refresh() }
-    }
-
-    private val sessionsListener =
-        MediaSessionManager.OnActiveSessionsChangedListener { list -> select(list) }
-
-    private fun refresh() {
-        try { select(msm.getActiveSessions(listenerCn)) } catch (e: Exception) { access = false }
-    }
-
-    private fun select(list: List<MediaController>?) {
-        val best = list?.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
-            ?: list?.firstOrNull()
-        if (best != null && controller != null && best.sessionToken == controller?.sessionToken) {
-            readMeta(best.metadata)
-            playing = best.playbackState?.state == PlaybackState.STATE_PLAYING
-            return
-        }
-        controller?.unregisterCallback(controllerCb)
-        controller = best
-        if (best != null) {
-            best.registerCallback(controllerCb)
-            readMeta(best.metadata)
-            playing = best.playbackState?.state == PlaybackState.STATE_PLAYING
-        } else {
-            title = ""
-            artist = ""
-            art = null
-            playing = false
-        }
-    }
-
-    private fun readMeta(m: MediaMetadata?) {
-        title = m?.getString(MediaMetadata.METADATA_KEY_TITLE)
-            ?: m?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: ""
-        artist = m?.getString(MediaMetadata.METADATA_KEY_ARTIST)
-            ?: m?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
-            ?: m?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE) ?: ""
-        val bmp = m?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: m?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            ?: m?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-        art = bmp?.asImageBitmap()
-    }
-
-    fun start() {
-        access = NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
-        if (!access) return
-        try {
-            if (!started) {
-                msm.addOnActiveSessionsChangedListener(sessionsListener, listenerCn)
-                started = true
-            }
-            select(msm.getActiveSessions(listenerCn))
-        } catch (e: SecurityException) {
-            access = false
-        }
-    }
-
-    fun stop() {
-        if (started) {
-            try { msm.removeOnActiveSessionsChangedListener(sessionsListener) } catch (e: Exception) {}
-            started = false
-        }
-        controller?.unregisterCallback(controllerCb)
-        controller = null
-    }
-
-    fun playPause() {
-        val c = controller ?: return
-        if (playing) c.transportControls.pause() else c.transportControls.play()
-    }
-
-    fun previous() { controller?.transportControls?.skipToPrevious() }
-
-    fun next() { controller?.transportControls?.skipToNext() }
+    fun start() {}
+    fun stop() {}
+    fun playPause() {}
+    fun previous() {}
+    fun next() {}
 }

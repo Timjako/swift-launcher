@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
-        media = MediaWatcher(applicationContext)
+        media = MediaWatcher()
         speed = SpeedWatcher(applicationContext)
         updater = Updater(applicationContext)
 
@@ -67,7 +67,6 @@ class MainActivity : ComponentActivity() {
                         onSettings = { startSafely(Intent(Settings.ACTION_SETTINGS)) },
                         onOldHome = { openOldHome() },
                         onBrightness = { setBrightness(it) },
-                        onMediaAccess = { startSafely(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
                     )
                 }
             }
