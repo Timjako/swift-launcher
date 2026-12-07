@@ -113,7 +113,10 @@ crashed && fail "plantage pendant le parcours"
 note "Parcours : accueil, applications, éclairage, luminosité, glissement : aucun plantage."
 
 # ------------------------------------------------------------------ Mode de secours
-# Trois lancements coupés net avant d'être « sains » : le troisième doit rouvrir l'ancien accueil.
+# On repart d'un processus arrêté, puis trois lancements à froid coupés net avant d'être « sains » :
+# le troisième doit rouvrir l'ancien accueil.
+adb shell am force-stop "$PKG"
+sleep 2
 for i in 1 2 3; do
   adb shell am start -n "$PKG/.MainActivity" >/dev/null
   sleep 3

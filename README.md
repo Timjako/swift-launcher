@@ -21,9 +21,27 @@ Pour revenir en arrière, cocher de nouveau l'ancien accueil (iCarLauncher).
 Sur la page des applications, le bouton « Mettre à jour » vérifie la dernière release, télécharge l'APK et lance l'installation.
 Android demande d'autoriser une fois l'installation depuis Swift Launcher.
 
+## Si l'appli plante
+
+Après deux arrêts en moins de deux minutes, Swift Launcher passe en mode de secours : il rouvre l'ancien accueil au lieu de tourner en boucle.
+S'il n'y a aucun autre accueil, un écran simple propose « Réessayer » et « Paramètres ».
+Pour reprendre l'ancien accueil à la main : Paramètres > Applications par défaut > Appli d'accueil > iCarLauncher.
+
+## Messages possibles à l'installation
+
+- Chrome : « Ce type de fichier peut endommager votre appareil » : garder le fichier.
+- Android : autoriser Chrome à installer des applis inconnues, une seule fois.
+- Play Protect : « Cette appli n'a jamais été vue » : choisir « Plus de détails » puis « Installer quand même » (ou « Envoyer pour analyse »).
+- Play Protect : « Appli bloquée » : voir plus bas, la compilation vérifie maintenant que l'APK ne déclare aucune des autorisations qui provoquent ce blocage.
+- À partir de 2027, Google étend la vérification des développeurs à tous les pays. Les applis non enregistrées restent installables par un parcours avancé (mode développeur, redémarrage, attente de 24 h) ou par ADB.
+
 ## Compiler
 
-Chaque modification poussée sur `main` lance la compilation (onglet Actions) et remplace la release `latest`.
+Chaque modification poussée sur `main` lance trois étapes (onglet Actions) :
+
+1. compilation, puis contrôle de l'APK : signature, et refus si le manifeste contient une autorisation que Play Protect bloque (accès aux notifications, accessibilité, SMS, journal d'appels, administrateur d'appareil) ;
+2. essai sur un émulateur Android 13 en 1024x600 : installation, mise en accueil, parcours des écrans, test du mode de secours. Les captures sont dans la pré-version `screens` ;
+3. publication de la release `latest`, sauf si le test a trouvé un plantage.
 Le secret `KEYSTORE_PASSWORD` doit exister dans Settings > Secrets and variables > Actions.
 
 ## Musique
