@@ -15,10 +15,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,6 +38,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -44,12 +47,15 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
@@ -67,17 +74,21 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------- Palettes
 
@@ -266,6 +277,18 @@ fun LauncherScreen(
     var glowLevel by remember { mutableIntStateOf(prefs.glowLevel) }
     var bright by remember { mutableIntStateOf(prefs.brightness) }
 
+    // Raccourcis de la barre de gauche et glisser-déposer.
+    val drag = remember { DragController() }
+    var bar by remember { mutableStateOf(prefs.bar) }
+    fun setBar(v: List<String>) {
+        val clean = v.distinct().take(MAX_BAR)
+        bar = clean
+        prefs.bar = clean
+    }
+    val byKey = remember(apps) { apps.associateBy { it.key } }
+    val barItems = remember(bar, byKey) { resolveBar(bar, byKey) }
+    SideEffect { drag.barKeys = barItems.map { it.key } }
+
     val dayAlpha by animateFloatAsState(if (dark) 0f else 1f, tween(400), label = "day")
 
     LaunchedEffect(homeTick) {
@@ -295,15 +318,23 @@ fun LauncherScreen(
                 progress = progress,
                 brightOpen = showBright,
                 onBright = { showBright = !showBright },
-                onCarLink = onCarLink,
-                onSettings = onSettings,
+                items = barItems,
+                drag = drag,
+                onTapItem = { item ->
+                    when (item.key) {
+                        "sys:carlink" -> onCarLink()
+                        "sys:settings" -> onSettings()
+                        else -> byKey[item.key]?.let(onLaunch)
+                    }
+                },
+                onBarChange = { setBar(it) },
                 onTogglePage = {
                     scope.launch { pager.animateScrollToPage(if (pager.currentPage == 0) 1 else 0) }
                 },
             )
             HorizontalPager(
                 state = pager,
-                userScrollEnabled = !showGlow,
+                userScrollEnabled = !showGlow && !drag.active,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             ) { page ->
                 if (page == 0) {
@@ -344,6 +375,16 @@ fun LauncherScreen(
                         autoSub = autoSub,
                         autoLevel = autoLevel,
                         onAutoStart = onAutoStart,
+                        drag = drag,
+                        barCustom = bar != Prefs.DefaultBar,
+                        onResetBar = { setBar(Prefs.DefaultBar) },
+                        onBarDrop = { key, index ->
+                            val visible = barItems.map { it.key }
+                            if (key in visible || visible.size < MAX_BAR) {
+                                val rest = visible - key
+                                setBar(rest.toMutableList().apply { add(index.coerceIn(0, rest.size), key) })
+                            }
+                        },
                     )
                 }
             }
@@ -373,6 +414,56 @@ fun LauncherScreen(
                 },
             )
         }
+
+        DragOverlay(drag, pal)
+    }
+}
+
+/** Ce qui suit le doigt pendant un glisser-déposer, et le trait qui montre où l'élément se posera dans la barre. */
+@Composable
+private fun DragOverlay(drag: DragController, pal: Pal) {
+    val d = drag.payload ?: return
+    val bar = drag.rect(drag.barArea)
+    if (bar != null && drag.barInsert >= 0) {
+        Box(
+            Modifier
+                .offset { IntOffset((bar.center.x - 28.dp.toPx()).roundToInt(), (drag.barLineY - 2.dp.toPx()).roundToInt()) }
+                .size(56.dp, 4.dp)
+                .clip(CircleShape)
+                .background(pal.ink),
+        )
+    }
+    Box(
+        Modifier
+            .offset { IntOffset((drag.pos.x - 36.dp.toPx()).roundToInt(), (drag.pos.y - 36.dp.toPx()).roundToInt()) }
+            .size(72.dp)
+            .graphicsLayer {
+                scaleX = 1.08f
+                scaleY = 1.08f
+                alpha = 0.92f
+            },
+    ) {
+        d.ghost()
+        if (d.fromBar && drag.barInsert < 0) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 6.dp, y = (-6).dp)
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFFF453A)),
+                contentAlignment = Alignment.Center,
+            ) { Glyph(MINUS, Color.White, 16.dp, 3f) }
+        }
+    }
+    if (drag.barFull) {
+        Box(
+            Modifier
+                .offset { IntOffset(112.dp.roundToPx(), 28.dp.roundToPx()) }
+                .clip(RoundedCornerShape(14.dp))
+                .background(pal.pop)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        ) { BasicText("La barre est pleine : $MAX_BAR raccourcis au maximum.", style = ts(pal.ink, 16)) }
     }
 }
 
@@ -394,59 +485,140 @@ private fun Wallpaper(res: Int, alpha: Float, progress: Float) {
 
 // ---------------------------------------------------------------- Barre de gauche
 
+/** Un raccourci de la barre : un réglage de l'appli (pastille de couleur) ou une appli (son icône). */
+private class BarItem(
+    val key: String,
+    val colors: List<Long>?,
+    val glyph: String?,
+    val icon: ImageBitmap?,
+)
+
+private fun resolveBar(keys: List<String>, byKey: Map<String, AppEntry>): List<BarItem> =
+    keys.mapNotNull { key ->
+        when (key) {
+            "sys:carlink" -> BarItem(key, listOf(0xFF8B7CFF, 0xFF4B3AE0), PHONE, null)
+            "sys:settings" -> BarItem(key, listOf(0xFFA3A9B6, 0xFF656C7B), SLIDERS, null)
+            else -> byKey[key]?.let { BarItem(key, null, null, it.icon) }
+        }
+    }.take(MAX_BAR)
+
+@Composable
+private fun BarIcon(item: BarItem, size: Dp, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    val base = modifier.size(size).let { if (onClick != null) it.tap(onClick) else it }
+    if (item.icon != null) {
+        Image(item.icon, null, base)
+    } else {
+        Box(
+            base
+                .clip(Squircle)
+                .background(Brush.linearGradient((item.colors ?: listOf(0xFF8E8E93, 0xFF636366)).map { Color(it) })),
+            contentAlignment = Alignment.Center,
+        ) { Glyph(item.glyph ?: HOUSE, Color.White, size * 0.53f) }
+    }
+}
+
 @Composable
 private fun SideBar(
     pal: Pal,
     progress: Float,
     brightOpen: Boolean,
     onBright: () -> Unit,
-    onCarLink: () -> Unit,
-    onSettings: () -> Unit,
+    items: List<BarItem>,
+    drag: DragController,
+    onTapItem: (BarItem) -> Unit,
+    onBarChange: (List<String>) -> Unit,
     onTogglePage: () -> Unit,
 ) {
-    Column(
-        Modifier.width(96.dp).fillMaxHeight().background(pal.bar).padding(vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween,
+    val itemsNow by rememberUpdatedState(items)
+    BoxWithConstraints(
+        Modifier
+            .width(96.dp)
+            .fillMaxHeight()
+            .background(pal.bar)
+            .onGloballyPositioned { drag.barArea = it }
+            // Appui long sur un raccourci : on le déplace dans la barre, ou on le sort de la barre pour le retirer.
+            .longPressDrag(
+                coordsOf = { drag.barArea },
+                onStart = { p ->
+                    val key = drag.slotAt(p)
+                    val item = itemsNow.firstOrNull { it.key == key }
+                    if (item == null) {
+                        false
+                    } else {
+                        drag.start(DragPayload(item.key, true) { BarIcon(item, 72.dp) }, p)
+                        true
+                    }
+                },
+                onMove = { drag.move(it) },
+                onEnd = { completed ->
+                    val d = drag.payload
+                    if (d != null && completed) {
+                        val keys = itemsNow.map { it.key }
+                        if (drag.barInsert >= 0) {
+                            val rest = keys - d.key
+                            onBarChange(rest.toMutableList().apply { add(drag.barInsert.coerceIn(0, rest.size), d.key) })
+                        } else {
+                            onBarChange(keys - d.key)
+                        }
+                    }
+                    drag.end()
+                },
+            ),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            BarButton(
-                Brush.linearGradient(listOf(Color(0xFFFFBF4D), Color(0xFFFF8A00))),
-                ring = if (brightOpen) Color(0x8CFF9F0A) else null,
-                onClick = onBright,
-            ) { Glyph(SUN, Color.White, 34.dp) }
-            BarButton(
-                Brush.linearGradient(listOf(Color(0xFF8B7CFF), Color(0xFF4B3AE0))),
-                onClick = onCarLink,
-            ) { Glyph(PHONE, Color.White, 34.dp) }
-            BarButton(
-                Brush.linearGradient(listOf(Color(0xFFA3A9B6), Color(0xFF656C7B))),
-                onClick = onSettings,
-            ) { Glyph(SLIDERS, Color.White, 34.dp) }
-        }
-        Box(
-            Modifier
-                .size(64.dp)
-                .tap(onTogglePage)
-                .clip(Squircle)
-                .background(pal.tile)
-                .border(1.dp, pal.hair, Squircle),
-            contentAlignment = Alignment.Center,
+        // Les boutons rétrécissent un peu quand la barre se remplit.
+        val n = 1 + items.size
+        val gap = if (items.size <= 3) 16.dp else 12.dp
+        val size = ((maxHeight - 48.dp - 64.dp - 16.dp - gap * (n - 1)) / n).coerceIn(40.dp, 64.dp)
+
+        Column(
+            Modifier.fillMaxSize().padding(vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
+            Column(verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = Alignment.CenterHorizontally) {
+                BarButton(
+                    Brush.linearGradient(listOf(Color(0xFFFFBF4D), Color(0xFFFF8A00))),
+                    size = size,
+                    ring = if (brightOpen) Color(0x8CFF9F0A) else null,
+                    onClick = onBright,
+                ) { Glyph(SUN, Color.White, size * 0.53f) }
+                for (item in items) {
+                    DisposableEffect(item.key) { onDispose { drag.slots.remove(item.key) } }
+                    val dragged = drag.payload?.let { it.fromBar && it.key == item.key } == true
+                    BarIcon(
+                        item,
+                        size,
+                        Modifier
+                            .onGloballyPositioned { drag.slots[item.key] = it }
+                            .graphicsLayer { alpha = if (dragged) 0.3f else 1f },
+                        onClick = { onTapItem(item) },
+                    )
+                }
+            }
             Box(
-                Modifier.graphicsLayer {
-                    alpha = 1f - progress
-                    scaleX = 1f - 0.4f * progress
-                    scaleY = 1f - 0.4f * progress
-                },
-            ) { GridGlyph(pal.ink, 32.dp) }
-            Box(
-                Modifier.graphicsLayer {
-                    alpha = progress
-                    scaleX = 0.6f + 0.4f * progress
-                    scaleY = 0.6f + 0.4f * progress
-                },
-            ) { Glyph(HOUSE, pal.ink, 32.dp, 1.8f) }
+                Modifier
+                    .size(64.dp)
+                    .tap(onTogglePage)
+                    .clip(Squircle)
+                    .background(pal.tile)
+                    .border(1.dp, pal.hair, Squircle),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.graphicsLayer {
+                        alpha = 1f - progress
+                        scaleX = 1f - 0.4f * progress
+                        scaleY = 1f - 0.4f * progress
+                    },
+                ) { GridGlyph(pal.ink, 32.dp) }
+                Box(
+                    Modifier.graphicsLayer {
+                        alpha = progress
+                        scaleX = 0.6f + 0.4f * progress
+                        scaleY = 0.6f + 0.4f * progress
+                    },
+                ) { Glyph(HOUSE, pal.ink, 32.dp, 1.8f) }
+            }
         }
     }
 }
@@ -454,13 +626,14 @@ private fun SideBar(
 @Composable
 private fun BarButton(
     brush: Brush,
+    size: Dp,
     ring: Color? = null,
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     Box(
         Modifier
-            .size(64.dp)
+            .size(size)
             .tap(onClick)
             .clip(Squircle)
             .background(brush)
@@ -796,19 +969,22 @@ private fun AppsPage(
     autoSub: String,
     autoLevel: Int,
     onAutoStart: () -> Unit,
+    drag: DragController,
+    barCustom: Boolean,
+    onResetBar: () -> Unit,
+    onBarDrop: (String, Int) -> Unit,
 ) {
     var order by remember { mutableStateOf(prefs.order) }
     var hidden by remember { mutableStateOf(prefs.hidden) }
     var editing by remember { mutableStateOf(false) }
-    var sel by remember { mutableStateOf<String?>(null) }
 
     val list = remember(apps, order, hidden) { Apps.arrange(apps, order, hidden) }
+    val listNow by rememberUpdatedState(list)
+    val hiddenNow by rememberUpdatedState(hidden)
+    val gridState = rememberLazyGridState()
 
     // La touche Retour termine l'organisation des applis.
-    BackHandler(enabled = editing) {
-        editing = false
-        sel = null
-    }
+    BackHandler(enabled = editing) { editing = false }
 
     fun commit(newOrder: List<String>, newHidden: Set<String>) {
         order = newOrder
@@ -825,9 +1001,73 @@ private fun AppsPage(
         label = "rot",
     )
 
-    Box(Modifier.fillMaxSize()) {
+    // Pendant qu'on tient une appli tout près du haut ou du bas de la grille, la grille défile doucement.
+    val fromGrid = drag.payload?.let { !it.fromBar } == true
+    LaunchedEffect(fromGrid) {
+        if (fromGrid) {
+            while (true) {
+                delay(16)
+                val area = drag.rect(drag.gridArea) ?: continue
+                val p = drag.pos
+                if (drag.barInsert >= 0 || p.x < area.left) continue
+                val dy = when {
+                    p.y < area.top + 28f -> -18f
+                    p.y > area.bottom - 28f -> 18f
+                    else -> 0f
+                }
+                if (dy != 0f) {
+                    gridState.scrollBy(dy)
+                    drag.move(p)
+                }
+            }
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { drag.gridArea = it }
+            // Appui long sur une appli : on la déplace dans la grille ou on la dépose dans la barre de gauche.
+            .longPressDrag(
+                coordsOf = { drag.gridArea },
+                onStart = { p ->
+                    val key = drag.cellAt(p)
+                    val app = listNow.firstOrNull { it.key == key }
+                    if (app == null) {
+                        false
+                    } else {
+                        drag.start(
+                            DragPayload(app.key, false) { Image(app.icon, null, Modifier.fillMaxSize()) },
+                            p,
+                        )
+                        true
+                    }
+                },
+                onMove = { drag.move(it) },
+                onEnd = { completed ->
+                    val d = drag.payload
+                    if (d != null && completed) {
+                        val insert = drag.barInsert
+                        val target = drag.hoverKey
+                        if (insert >= 0) {
+                            onBarDrop(d.key, insert)
+                        } else if (target != null) {
+                            val keys = listNow.map { it.key }.toMutableList()
+                            val to = keys.indexOf(target)
+                            if (to >= 0 && keys.remove(d.key)) {
+                                keys.add(to.coerceAtMost(keys.size), d.key)
+                                commit(keys, hiddenNow)
+                            }
+                        }
+                    }
+                    drag.end()
+                },
+            ),
+    ) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(7),
+            state = gridState,
+            userScrollEnabled = !drag.active,
             modifier = Modifier.fillMaxSize().padding(start = 24.dp, top = 24.dp, end = 28.dp, bottom = 36.dp),
             contentPadding = PaddingValues(top = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
@@ -838,30 +1078,10 @@ private fun AppsPage(
                     app = app,
                     pal = pal,
                     editing = editing,
-                    selected = sel == app.key,
                     rot = rot,
-                    onTap = {
-                        if (!editing) {
-                            onLaunch(app)
-                        } else {
-                            val current = sel
-                            when {
-                                current == null -> sel = app.key
-                                current == app.key -> sel = null
-                                else -> {
-                                    val keys = list.map { it.key }.toMutableList()
-                                    keys.remove(current)
-                                    keys.add(keys.indexOf(app.key), current)
-                                    commit(keys, hidden)
-                                    sel = null
-                                }
-                            }
-                        }
-                    },
-                    onRemove = {
-                        commit(list.map { it.key } - app.key, hidden + app.key)
-                        sel = null
-                    },
+                    drag = drag,
+                    onTap = { if (!editing) onLaunch(app) },
+                    onRemove = { commit(list.map { it.key } - app.key, hidden + app.key) },
                 )
             }
 
@@ -894,20 +1114,17 @@ private fun AppsPage(
                     SysCell(
                         "Organiser", "", PENCIL,
                         listOf(0xFF35D0C0, 0xFF0E8F86), null, pal,
-                    ) {
-                        editing = true
-                        sel = null
-                    }
+                    ) { editing = true }
                 }
             } else {
-                if (hidden.isNotEmpty() || order.isNotEmpty()) {
+                if (hidden.isNotEmpty() || order.isNotEmpty() || barCustom) {
                     item(key = "sys-reset") {
                         SysCell(
                             "Tout remettre", "", UNDO,
                             listOf(0xFFA3A9B6, 0xFF656C7B), null, pal,
                         ) {
                             commit(emptyList(), emptySet())
-                            sel = null
+                            onResetBar()
                         }
                     }
                 }
@@ -915,17 +1132,14 @@ private fun AppsPage(
                     SysCell(
                         "Terminé", "", CHECK,
                         listOf(0xFF4AE27C, 0xFF1FA85A), null, pal,
-                    ) {
-                        editing = false
-                        sel = null
-                    }
+                    ) { editing = false }
                 }
             }
         }
 
         if (editing) {
             BasicText(
-                "Touche une appli, puis sa nouvelle place. Le « − » la retire de l'écran. « Retour » ou « Terminé » pour finir.",
+                "Maintiens une appli et glisse-la pour la déplacer, ou dépose-la dans la barre de gauche. Le « − » la retire de l'écran.",
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 24.dp, bottom = 9.dp),
                 style = ts(pal.dim, 14),
             )
@@ -938,13 +1152,22 @@ private fun AppCell(
     app: AppEntry,
     pal: Pal,
     editing: Boolean,
-    selected: Boolean,
     rot: Float,
+    drag: DragController,
     onTap: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    DisposableEffect(app.key) { onDispose { drag.cells.remove(app.key) } }
+    val dragging = drag.payload?.let { !it.fromBar && it.key == app.key } == true
+    val hover = drag.hoverKey == app.key
     Box(
-        Modifier.fillMaxWidth().graphicsLayer { rotationZ = if (editing) rot else 0f },
+        Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { drag.cells[app.key] = it }
+            .graphicsLayer {
+                rotationZ = if (editing && !dragging) rot else 0f
+                alpha = if (dragging) 0.3f else 1f
+            },
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -957,7 +1180,7 @@ private fun AppCell(
                 null,
                 Modifier
                     .size(68.dp)
-                    .then(if (selected) Modifier.border(3.dp, pal.ink, Squircle) else Modifier),
+                    .then(if (hover) Modifier.border(3.dp, pal.ink, Squircle) else Modifier),
             )
             BasicText(
                 app.label,

@@ -137,6 +137,49 @@ alive || fail "l'appli ne tourne plus à la fin du parcours"
 crashed && fail "plantage pendant le parcours"
 note "Parcours : accueil, applications, éclairage, luminosité (fermés d'un appui à côté), glissement : aucun plantage."
 
+# ------------------------------------------------------------------ Glisser-déposer (informatif)
+# Appui long puis glissement : changer deux applis de place, en poser une dans la barre, la ressortir.
+# Le résultat est noté dans le résumé ; seul un plantage fait échouer le test.
+probe() { python3 "$ROOT/ci/ui_probe.py" "$OUT/u.xml" "$1" 2>/dev/null; }
+
+adb shell input tap "$TX" "$TY"; sleep 2
+clickables >/dev/null
+read -r AX AY <<< "$(probe first)"
+read -r SX SY <<< "$(probe second)"
+LAB1=$(probe labels)
+BAR1=$(probe bar)
+if [ -z "${AX:-}" ] || [ -z "${SX:-}" ]; then
+  note "Glisser-déposer : non testé (les applis n'ont pas été repérées)."
+else
+  adb shell input draganddrop "$AX" "$AY" "$SX" "$SY" 1500; sleep 2
+  clickables >/dev/null
+  LAB2=$(probe labels)
+  if [ -n "$LAB1" ] && [ "$LAB1" != "$LAB2" ]; then
+    note "Glisser-déposer : les applis ont changé de place ($LAB1 → $LAB2)."
+  else
+    note "Glisser-déposer : changement de place non constaté ($LAB1 → $LAB2)."
+  fi
+  alive || fail "plantage pendant le glissement d'une appli dans la grille"
+
+  read -r AX AY <<< "$(probe first)"
+  adb shell input draganddrop "$AX" "$AY" 48 300 1500; sleep 2
+  clickables >/dev/null
+  BAR2=$(probe bar)
+  shot 08-barre
+  if [ -n "$BAR1" ] && [ -n "$BAR2" ] && [ "$BAR2" -gt "$BAR1" ]; then
+    note "Glisser-déposer : une appli déposée dans la barre ($BAR1 → $BAR2 boutons)."
+    adb shell input draganddrop 48 300 600 300 1500; sleep 2
+    clickables >/dev/null
+    BAR3=$(probe bar)
+    note "Glisser-déposer : raccourci ressorti de la barre ($BAR2 → $BAR3 boutons)."
+  else
+    note "Glisser-déposer : ajout dans la barre non constaté ($BAR1 → $BAR2 boutons)."
+  fi
+  alive || fail "plantage pendant le glissement d'une appli vers la barre"
+fi
+crashed && fail "plantage pendant le test du glisser-déposer"
+adb shell input keyevent KEYCODE_HOME; sleep 2
+
 # ------------------------------------------------------------------ Démarrage automatique
 # On met l'autre accueil devant, on simule le démarrage de l'autoradio, et Swift Launcher doit revenir devant.
 OLD=$(adb shell pm query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME \

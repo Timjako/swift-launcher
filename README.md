@@ -4,7 +4,10 @@ Accueil perso pour l'autoradio Android de la Suzuki Swift Sport.
 
 - Page d'accueil : voiture avec éclairage réglable, musique (désactivée pour l'instant), vitesse.
 - Page des applications : on glisse vers la gauche, ou on touche le bouton en bas de la barre.
-- Barre de gauche : luminosité (avec choix Auto / Jour / Nuit), Car Link, Paramètres, applications.
+- Barre de gauche : luminosité (avec choix Auto / Jour / Nuit), puis les raccourcis (Car Link et Paramètres au départ), puis le bouton des applications.
+- Déplacer une appli : appui long, puis glisser. Sur une autre appli, elle prend sa place. Rien d'autre ne bouge pendant le glissement (ni la page, ni la grille ; la grille ne défile que si on tient l'appli tout au bord haut ou bas).
+- Ajouter un raccourci : glisser une appli sur la barre de gauche, un trait montre où elle se posera (6 raccourcis au maximum, les boutons rétrécissent un peu).
+- Déplacer ou retirer un raccourci : appui long dessus, puis le glisser ailleurs dans la barre, ou en dehors de la barre pour le retirer. « Organiser » puis « Tout remettre » rétablit la barre d'origine.
 - « Mise à jour », « Démarrage auto », « Ancien accueil » et « Organiser » se rangent à la suite des applis, comme des applis.
 
 ## Installer

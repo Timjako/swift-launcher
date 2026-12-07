@@ -105,6 +105,15 @@ class Prefs(ctx: Context) {
     var hidden: Set<String>
         get() = (sp.getStringSet("hidden", emptySet()) ?: emptySet()).toSet()
         set(v) { sp.edit().putStringSet("hidden", v).apply() }
+
+    /** Raccourcis de la barre de gauche, dans l'ordre : « sys:carlink », « sys:settings » ou le nom d'une appli. */
+    var bar: List<String>
+        get() = sp.getString("bar", null)?.split("\n")?.filter { it.isNotEmpty() } ?: DefaultBar
+        set(v) { sp.edit().putString("bar", v.joinToString("\n")).apply() }
+
+    companion object {
+        val DefaultBar = listOf("sys:carlink", "sys:settings")
+    }
 }
 
 /** Vitesse en km/h d'après le GPS. */
