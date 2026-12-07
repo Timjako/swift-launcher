@@ -40,6 +40,23 @@ object HomeGuard {
     @Volatile
     var beat = 0L
 
+    /** Vrai tant que l'écran de Swift Launcher est devant : inutile de se remettre devant. */
+    @Volatile
+    var visible = false
+
+    private var readyAt = 0L
+    private var readyValue = false
+
+    /** Comme ready(), mais ne questionne le système qu'une fois par seconde (la garde interroge très souvent). */
+    fun readyCached(ctx: Context): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (now - readyAt > 1_000L) {
+            readyValue = ready(ctx)
+            readyAt = now
+        }
+        return readyValue
+    }
+
     private fun hhmm(t: Long) = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(t))
 
     /** Note ce que la garde vient de faire. */
@@ -62,7 +79,7 @@ object HomeGuard {
         }
     }
 
-    /** Un réveil par minute relance le service s'il a été arrêté par l'autoradio. */
+    /** Un réveil toutes les 20 secondes relance le service s'il a été arrêté par l'autoradio. */
     fun scheduleWatch(ctx: Context) {
         try {
             val alarms = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
@@ -74,7 +91,7 @@ object HomeGuard {
             )
             alarms.setAndAllowWhileIdle(
                 AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                SystemClock.elapsedRealtime() + 60_000L,
+                SystemClock.elapsedRealtime() + 20_000L,
                 pending,
             )
         } catch (e: Throwable) {
@@ -131,13 +148,14 @@ object HomeGuard {
         Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, android.net.Uri.parse("package:${ctx.packageName}"))
 }
 
-/** Service au premier plan qui surveille, toutes les demi-secondes, quelle appli vient de passer devant. */
+/** Service au premier plan qui surveille, sept fois par seconde, quelle appli vient de passer devant. */
 class GuardService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var lastQuery = 0L
     private var fg: String? = null
     private var fgTime = 0L
+    private var fgClass = ""
     private var handled = 0L
     private var homes: Set<String> = emptySet()
     private var homesAt = 0L
@@ -151,7 +169,7 @@ class GuardService : Service() {
                 poll()
             } catch (e: Throwable) {
             }
-            if (!stopped) handler.postDelayed(this, 500L)
+            if (!stopped) handler.postDelayed(this, 150L)
         }
     }
 
@@ -225,7 +243,7 @@ class GuardService : Service() {
         HomeGuard.beat = System.currentTimeMillis()
         // Le service ne s'arrête jamais de lui-même : une autorisation qui disparaît un instant ne doit pas
         // le tuer, sinon rien ne le relancerait tant que Swift Launcher n'est pas devant. Seul l'écran l'arrête.
-        if (!HomeGuard.ready(app)) return
+        if (!HomeGuard.readyCached(app)) return
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return
         val now = System.currentTimeMillis()
         // Si l'horloge de l'autoradio recule (mise à l'heure par le GPS), on repart de zéro.
@@ -234,7 +252,7 @@ class GuardService : Service() {
             fgTime = 0L
             handled = 0L
         }
-        val from = if (lastQuery == 0L) now - 15_000L else lastQuery - 1_500L
+        val from = if (lastQuery == 0L) now - 30_000L else lastQuery - 1_500L
         val events = usm.queryEvents(from, now)
         val e = UsageEvents.Event()
         while (events.hasNextEvent()) {
@@ -242,6 +260,7 @@ class GuardService : Service() {
             if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND && e.timeStamp >= fgTime) {
                 fg = e.packageName
                 fgTime = e.timeStamp
+                fgClass = e.className ?: ""
             }
         }
         lastQuery = now
@@ -251,16 +270,21 @@ class GuardService : Service() {
         if (pkg !in otherHomes(now)) return
         handled = fgTime
 
+        // Un écran de type « applis récentes » rangé dans l'appli d'accueil d'origine n'est pas l'accueil : on le laisse.
+        if (fgClass.contains("recent", ignoreCase = true)) return
+        // Swift Launcher est déjà devant : rien à faire.
+        if (HomeGuard.visible) return
+
         if (now < prefs.guardPause) {
             HomeGuard.note(app, "pause")
             return
         }
 
-        // Si l'autre accueil se relance sans cesse, on cesse de lutter une minute (pas plus : la garde doit revenir seule).
+        // Seule limite : si l'autre accueil se relance plus de vingt fois en dix secondes, on souffle vingt secondes.
         yanks.addLast(now)
-        while (yanks.isNotEmpty() && now - yanks.first() > 20_000L) yanks.removeFirst()
-        if (yanks.size > 5) {
-            prefs.guardPause = now + 60_000L
+        while (yanks.isNotEmpty() && now - yanks.first() > 10_000L) yanks.removeFirst()
+        if (yanks.size > 20) {
+            prefs.guardPause = now + 20_000L
             yanks.clear()
             HomeGuard.note(app, "boucle")
             return

@@ -204,10 +204,15 @@ else
   sleep 4
   adb shell dumpsys activity services "$PKG" > "$OUT/services.txt" 2>&1
   if grep -q "GuardService" "$OUT/services.txt"; then note "Bouton Accueil : la garde tourne."; else note "Bouton Accueil : la garde ne tourne pas."; fi
+  T0=$(date +%s%N)
   adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$GOLD" >/dev/null
-  sleep 4
+  for _ in $(seq 1 40); do
+    top | grep -q "$PKG/" && break
+    sleep 0.1
+  done
+  T1=$(date +%s%N)
   if top | grep -q "$PKG/"; then
-    note "Bouton Accueil : Swift Launcher a repris la place de l'autre accueil, sans qu'on lui demande."
+    note "Bouton Accueil : Swift Launcher a repris la place de l'autre accueil, sans qu'on lui demande (environ $(( (T1 - T0) / 1000000 )) ms, mesure grossière, adb compris)."
   else
     note "Bouton Accueil : l'autre accueil est resté devant ($(top | head -1 | tr -s ' '))."
   fi

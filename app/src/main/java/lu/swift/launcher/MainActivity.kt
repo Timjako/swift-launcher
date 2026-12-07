@@ -148,11 +148,13 @@ class MainActivity : ComponentActivity() {
         usageOk = HomeGuard.usageAllowed(this)
         lastBoot = prefs.lastBoot
         // On est revenu dans Swift Launcher : la garde reprend, et elle démarre si les autorisations sont là.
+        HomeGuard.visible = true
         HomeGuard.resume(this)
         HomeGuard.sync(this)
     }
 
     override fun onPause() {
+        HomeGuard.visible = false
         if (!safeMode) speed.stop()
         super.onPause()
     }
@@ -367,7 +369,7 @@ class MainActivity : ComponentActivity() {
     private fun openOldHome() {
         val old = oldHome()
         if (old != null) {
-            HomeGuard.pauseFor(this, 5 * 60_000L)
+            HomeGuard.pauseFor(this, 15 * 60_000L)
             startSafely(homeIntent(old))
         } else {
             Toast.makeText(this, "Ancien accueil introuvable", Toast.LENGTH_SHORT).show()
