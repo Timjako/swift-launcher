@@ -145,6 +145,14 @@ probe() { python3 "$ROOT/ci/ui_probe.py" "$OUT/u.xml" "$1" 2>/dev/null; }
 adb shell input tap "$TX" "$TY"; sleep 2
 clickables >/dev/null
 read -r AX AY <<< "$(probe first)"
+if [ -z "${AX:-}" ]; then
+  # On était peut-être déjà sur la page des applis et le bouton nous a ramenés à l'accueil : on réessaie.
+  adb shell input tap "$TX" "$TY"; sleep 2
+  clickables >/dev/null
+  read -r AX AY <<< "$(probe first)"
+fi
+shot 08-avant-glisser
+probe debug | head -14 >> "$OUT/summary.txt"
 read -r SX SY <<< "$(probe second)"
 LAB1=$(probe labels)
 BAR1=$(probe bar)

@@ -146,7 +146,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          FILES=$(ls out/*.png out/summary.txt out/logcat.txt 2>/dev/null || true)
+          FILES=$(ls out/*.png out/summary.txt out/logcat.txt out/u.xml 2>/dev/null || true)
           if [ -z "$FILES" ]; then echo "Pas de captures."; exit 0; fi
           gh release delete screens --repo "${{ github.repository }}" --cleanup-tag --yes || true
           gh release create screens $FILES --repo "${{ github.repository }}" \
