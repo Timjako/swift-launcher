@@ -88,6 +88,16 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("askedWrite", false)
         set(v) { sp.edit().putBoolean("askedWrite", v).apply() }
 
+    /** Remise devant au démarrage de l'autoradio (nécessite l'autorisation « Afficher par-dessus les autres applis »). */
+    var autoStart: Boolean
+        get() = sp.getBoolean("autoStart", true)
+        set(v) { sp.edit().putBoolean("autoStart", v).apply() }
+
+    /** Dernier démarrage de l'autoradio vu par l'appli (millisecondes), 0 si jamais. */
+    var lastBoot: Long
+        get() = sp.getLong("lastBoot", 0L)
+        set(v) { sp.edit().putLong("lastBoot", v).apply() }
+
     var order: List<String>
         get() = (sp.getString("order", "") ?: "").split("\n").filter { it.isNotEmpty() }
         set(v) { sp.edit().putString("order", v.joinToString("\n")).apply() }

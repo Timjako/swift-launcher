@@ -112,6 +112,37 @@ alive || fail "l'appli ne tourne plus à la fin du parcours"
 crashed && fail "plantage pendant le parcours"
 note "Parcours : accueil, applications, éclairage, luminosité, glissement : aucun plantage."
 
+# ------------------------------------------------------------------ Démarrage automatique
+# On met l'autre accueil devant, on simule le démarrage de l'autoradio, et Swift Launcher doit revenir devant.
+OLD=$(adb shell pm query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME \
+      | tr -d '\r' | grep '/' | grep -v "$PKG" | head -1)
+adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow
+ROOTOUT=$(adb root 2>&1)
+if [ -z "$OLD" ] || echo "$ROOTOUT" | grep -qi "cannot run as root"; then
+  note "Démarrage auto : non testé (pas d'autre accueil, ou adb root indisponible)."
+else
+  sleep 4
+  adb wait-for-device
+  adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow
+  adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$OLD" >/dev/null
+  sleep 3
+  if top | grep -q "$PKG/"; then
+    note "Démarrage auto : impossible de mettre l'autre accueil devant pour le test ($(top | head -1 | tr -s ' '))."
+  else
+    adb shell am broadcast -a android.intent.action.BOOT_COMPLETED -n "$PKG/.BootReceiver" >/dev/null
+    sleep 5
+    shot 07-demarrage-auto
+    top | grep -q "$PKG/" || fail "au démarrage, Swift Launcher ne revient pas devant l'autre accueil ($(top | head -1 | tr -s ' '))"
+    note "Démarrage auto : Swift Launcher revient devant l'autre accueil dès le démarrage."
+    adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$OLD" >/dev/null
+    sleep 22
+    top | grep -q "$PKG/" || fail "la remise devant programmée (10 s après le démarrage) n'a pas fonctionné"
+    note "Démarrage auto : la remise devant programmée fonctionne aussi."
+  fi
+fi
+alive || fail "plantage pendant le test du démarrage automatique"
+crashed && fail "plantage pendant le test du démarrage automatique"
+
 # ------------------------------------------------------------------ Mode de secours
 # On repart d'un processus arrêté, puis trois lancements à froid coupés net avant d'être « sains » :
 # le troisième doit rouvrir l'ancien accueil.

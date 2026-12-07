@@ -232,6 +232,8 @@ fun LauncherScreen(
     onSettings: () -> Unit,
     updater: Updater,
     onOldHome: () -> Unit,
+    autoStartText: String,
+    onAutoStart: () -> Unit,
     onBrightness: (Float) -> Unit,
 ) {
     var themeSel by remember { mutableStateOf(prefs.theme) }
@@ -328,6 +330,8 @@ fun LauncherScreen(
                         updater = updater,
                         onLaunch = onLaunch,
                         onOldHome = onOldHome,
+                        autoStartText = autoStartText,
+                        onAutoStart = onAutoStart,
                     )
                 }
             }
@@ -759,6 +763,8 @@ private fun AppsPage(
     updater: Updater,
     onLaunch: (AppEntry) -> Unit,
     onOldHome: () -> Unit,
+    autoStartText: String,
+    onAutoStart: () -> Unit,
 ) {
     var order by remember { mutableStateOf(prefs.order) }
     var hidden by remember { mutableStateOf(prefs.hidden) }
@@ -839,6 +845,7 @@ private fun AppsPage(
                     updater.status.ifEmpty { "Mettre à jour" },
                     pal.tile, pal.ink, pal.hair,
                 ) { updater.check() }
+                Pill(autoStartText, pal.tile, pal.ink, pal.hair, onAutoStart)
                 Pill("Ancien accueil", pal.tile, pal.ink, pal.hair, onOldHome)
             }
             if (editing && (hidden.isNotEmpty() || order.isNotEmpty())) {

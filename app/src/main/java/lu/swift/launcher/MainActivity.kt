@@ -25,6 +25,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -33,6 +34,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
@@ -46,6 +50,11 @@ class MainActivity : ComponentActivity() {
 
     private var apps by mutableStateOf<List<AppEntry>>(emptyList())
     private var homeTick by mutableIntStateOf(0)
+
+    // Démarrage automatique : autorisation donnée ou non, interrupteur, dernier démarrage vu.
+    private var overlayOk by mutableStateOf(false)
+    private var autoOn by mutableStateOf(true)
+    private var lastBoot by mutableLongStateOf(0L)
 
     private val locationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -65,6 +74,7 @@ class MainActivity : ComponentActivity() {
         media = MediaWatcher()
         speed = SpeedWatcher(applicationContext)
         updater = Updater(applicationContext)
+        autoOn = prefs.autoStart
 
         setContent {
             val systemDark = isSystemInDarkTheme()
@@ -89,6 +99,8 @@ class MainActivity : ComponentActivity() {
                         onCarLink = { openByLabel("car link") },
                         onSettings = { startSafely(Intent(Settings.ACTION_SETTINGS)) },
                         onOldHome = { openOldHome() },
+                        autoStartText = autoStartText(),
+                        onAutoStart = { toggleAutoStart() },
                         onBrightness = { setBrightness(it) },
                     )
                 }
@@ -112,6 +124,8 @@ class MainActivity : ComponentActivity() {
         }.start()
         media.start()
         if (hasLocationPermission()) speed.start()
+        overlayOk = AutoStart.allowed(this)
+        lastBoot = prefs.lastBoot
     }
 
     override fun onPause() {
@@ -131,6 +145,32 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (!safeMode && intent.hasCategory(Intent.CATEGORY_HOME)) homeTick++
+    }
+
+    // ------------------------------------------------------------ Démarrage automatique
+
+    private fun autoStartText(): String = when {
+        !overlayOk -> "Démarrage auto : à activer"
+        !autoOn -> "Démarrage auto : coupé"
+        lastBoot == 0L -> "Démarrage auto : activé"
+        else -> "Démarrage auto : activé (dernier " +
+            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(lastBoot)) + ")"
+    }
+
+    private fun toggleAutoStart() {
+        if (!AutoStart.allowed(this)) {
+            val overlay = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+            if (!tryStart(overlay)) {
+                // Réglages personnalisés : on ouvre la fiche de l'appli, l'autorisation s'y trouve.
+                startSafely(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")),
+                )
+                Toast.makeText(this, "Active « Afficher par-dessus les autres applis »", Toast.LENGTH_LONG).show()
+            }
+        } else {
+            autoOn = !autoOn
+            prefs.autoStart = autoOn
+        }
     }
 
     // ------------------------------------------------------------ Mode de secours

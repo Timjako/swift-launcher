@@ -21,6 +21,14 @@ Pour revenir en arrière, cocher de nouveau l'ancien accueil (iCarLauncher).
 Sur la page des applications, le bouton « Mettre à jour » vérifie la dernière release, télécharge l'APK et lance l'installation.
 Android demande d'autoriser une fois l'installation depuis Swift Launcher.
 
+## Démarrage automatique
+
+Sur certains autoradios, le système relance son propre accueil à chaque démarrage, même quand un autre est choisi par défaut.
+Swift Launcher se remet alors devant tout seul : tout de suite, puis 10 s et 30 s plus tard.
+Android l'exige : l'autorisation « Afficher par-dessus les autres applis » doit être donnée une fois.
+La pastille « Démarrage auto » de la page des applications ouvre ce réglage, puis sert d'interrupteur.
+Elle indique l'heure du dernier démarrage vu. Pour tout couper : retirer l'autorisation dans les réglages d'Android.
+
 ## Si l'appli plante
 
 Après deux arrêts en moins de deux minutes, Swift Launcher passe en mode de secours : il rouvre l'ancien accueil au lieu de tourner en boucle.
