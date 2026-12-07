@@ -150,7 +150,9 @@ private fun Glyph(
     fill: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val path = remember(d) { PathParser().parsePathString(d).toPath() }
+    val path = remember(d) {
+        try { PathParser().parsePathString(d).toPath() } catch (e: Throwable) { androidx.compose.ui.graphics.Path() }
+    }
     Canvas(modifier.size(size)) {
         val s = this.size.minDimension / 24f
         scale(s, s, Offset.Zero) {

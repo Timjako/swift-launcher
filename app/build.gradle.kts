@@ -27,6 +27,9 @@ android {
                 storePassword = pwd
                 keyAlias = "swift"
                 keyPassword = pwd
+                // Signature v1 + v2 : accepté par tous les installeurs, même les plus vieux.
+                enableV1Signing = true
+                enableV2Signing = true
             }
         }
     }

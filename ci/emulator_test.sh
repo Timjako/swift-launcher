@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# Test de démarrage de Swift Launcher sur un émulateur Android 13 réglé en 1024x600 (comme l'autoradio).
+# Écrit out/verdict.txt : "ok" ou "fail". Sans fichier, le test lui-même n'a pas pu tourner.
+set -u
+
+PKG=lu.swift.launcher
+ROOT="${GITHUB_WORKSPACE:-$(pwd)}"
+APK="$ROOT/apk/swift-launcher.apk"
+OUT="$ROOT/out"
+mkdir -p "$OUT"
+: > "$OUT/summary.txt"
+
+note()    { echo "$*" | tee -a "$OUT/summary.txt"; }
+verdict() { echo "$1" > "$OUT/verdict.txt"; }
+shot()    { adb exec-out screencap -p > "$OUT/$1.png"; }
+top()     { adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" | head -2; }
+alive()   { [ -n "$(adb shell pidof "$PKG" | tr -d '\r')" ]; }
+
+crashed() {
+  adb logcat -d > "$OUT/logcat.txt" 2>&1
+  adb logcat -d -b crash > "$OUT/crash-buffer.txt" 2>&1
+  grep -q "Process: $PKG" "$OUT/crash-buffer.txt" "$OUT/logcat.txt"
+}
+
+crash_excerpt() {
+  grep -h -A22 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep -B3 -A20 "Process: $PKG" | head -40
+}
+
+fail() {
+  note "ÉCHEC : $1"
+  if crashed; then crash_excerpt | tee -a "$OUT/summary.txt"; fi
+  verdict fail
+  exit 0
+}
+
+# ------------------------------------------------------------------ Démarrage de l'émulateur
+adb wait-for-device
+for _ in $(seq 1 80); do
+  [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ] && break
+  sleep 3
+done
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
+adb shell wm size 1024x600
+adb shell wm density 160
+adb shell settings put global window_animation_scale 0
+adb shell settings put global transition_animation_scale 0
+adb shell settings put global animator_duration_scale 0
+adb logcat -c
+sleep 3
+
+# ------------------------------------------------------------------ Installation
+if ! adb install -r -g "$APK" > "$OUT/install.txt" 2>&1; then
+  fail "installation refusée : $(tr '\n' ' ' < "$OUT/install.txt" | head -c 400)"
+fi
+note "Installation : $(tr '\n' ' ' < "$OUT/install.txt" | head -c 120)"
+
+# ------------------------------------------------------------------ Mise en accueil par défaut
+adb shell cmd package set-home-activity "$PKG/.MainActivity" > "$OUT/home.txt" 2>&1
+adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME >> "$OUT/home.txt" 2>&1
+adb shell input keyevent KEYCODE_HOME
+sleep 8
+if ! top | grep -q "$PKG"; then
+  note "Swift Launcher n'est pas l'accueil par défaut sur l'émulateur, ouverture directe."
+  adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$PKG/.MainActivity" >/dev/null
+  sleep 8
+fi
+shot 01-accueil
+alive || fail "l'appli ne tourne plus après l'ouverture"
+crashed && fail "plantage à l'ouverture"
+note "Accueil : $(top | head -1 | tr -s ' ')"
+
+# ------------------------------------------------------------------ Positions des boutons (via l'arbre d'accessibilité)
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+adb pull /sdcard/ui.xml "$OUT/ui.xml" >/dev/null 2>&1
+COORDS=$(python3 - "$OUT/ui.xml" <<'PY' 2>/dev/null
+import re, sys
+bright = (48, 80); toggle = (48, 544); glow = (358, 375)   # valeurs de secours
+try:
+    xml = open(sys.argv[1], encoding="utf-8").read()
+    boxes = [tuple(map(int, m.groups())) for m in re.finditer(
+        r'<node [^>]*clickable="true"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)]
+    bar = sorted([b for b in boxes if b[2] <= 110], key=lambda b: b[1])
+    if len(bar) >= 4:
+        c = lambda b: ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
+        bright, toggle = c(bar[0]), c(bar[-1])
+    zone = [b for b in boxes if b[0] >= 96 and (b[2] - b[0]) > 300 and (b[3] - b[1]) < 90]
+    if zone:
+        glow = ((zone[0][0] + zone[0][2]) // 2, (zone[0][1] + zone[0][3]) // 2)
+except Exception:
+    pass
+print(bright[0], bright[1], toggle[0], toggle[1], glow[0], glow[1])
+PY
+)
+read -r BX BY TX TY GX GY <<< "${COORDS:-48 80 48 544 358 375}"
+note "Boutons : luminosité ($BX,$BY) applications ($TX,$TY) éclairage ($GX,$GY)"
+
+# ------------------------------------------------------------------ Parcours
+adb shell input tap "$TX" "$TY";  sleep 2; shot 02-applications
+alive || fail "plantage en ouvrant la page des applications"
+adb shell input tap "$TX" "$TY";  sleep 2
+adb shell input tap "$GX" "$GY";  sleep 2; shot 03-eclairage
+alive || fail "plantage en ouvrant le réglage de l'éclairage"
+adb shell input keyevent KEYCODE_BACK; sleep 1
+adb shell input tap "$BX" "$BY";  sleep 2; shot 04-luminosite
+alive || fail "plantage en ouvrant le réglage de la luminosité"
+adb shell input keyevent KEYCODE_BACK; sleep 1
+adb shell input swipe 800 300 300 300 250; sleep 2; shot 05-glisser
+adb shell input keyevent KEYCODE_HOME; sleep 2
+
+alive || fail "l'appli ne tourne plus à la fin du parcours"
+crashed && fail "plantage pendant le parcours"
+note "Parcours : accueil, applications, éclairage, luminosité, glissement : aucun plantage."
+
+# ------------------------------------------------------------------ Mode de secours
+# Trois lancements coupés net avant d'être « sains » : le troisième doit rouvrir l'ancien accueil.
+for i in 1 2 3; do
+  adb shell am start -n "$PKG/.MainActivity" >/dev/null
+  sleep 3
+  [ "$i" -lt 3 ] && adb shell am force-stop "$PKG"
+done
+sleep 4
+shot 06-secours
+if top | grep -q "$PKG/"; then
+  note "Mode de secours : l'ancien accueil ne s'est PAS rouvert ($(top | head -1 | tr -s ' '))"
+  fail "le mode de secours ne s'est pas déclenché"
+fi
+note "Mode de secours : l'ancien accueil s'est rouvert ($(top | head -1 | tr -s ' '))."
+
+crashed && fail "plantage pendant le test du mode de secours"
+verdict ok
+note "Test réussi."
+exit 0

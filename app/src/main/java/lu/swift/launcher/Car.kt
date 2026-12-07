@@ -17,7 +17,8 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 
-private fun parse(d: String): Path = PathParser().parsePathString(d).toPath()
+private fun parse(d: String): Path =
+    try { PathParser().parsePathString(d).toPath() } catch (e: Throwable) { Path() }
 
 /** Dessin provisoire de la voiture (vue de côté). Sera remplacé par un vrai modèle 3D. */
 private class CarPaths {

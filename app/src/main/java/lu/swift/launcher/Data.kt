@@ -33,14 +33,19 @@ object Apps {
         val list = pm.queryIntentActivities(intent, 0)
         return list
             .filter { it.activityInfo.packageName != ctx.packageName }
-            .map { ri ->
-                val cn = ComponentName(ri.activityInfo.packageName, ri.activityInfo.name)
-                AppEntry(
-                    key = cn.flattenToString(),
-                    label = ri.loadLabel(pm).toString(),
-                    icon = ri.loadIcon(pm).toBitmap(136, 136).asImageBitmap(),
-                    component = cn,
-                )
+            .mapNotNull { ri ->
+                // Une appli dont l'icône ou le nom pose problème est ignorée au lieu de tout faire planter.
+                try {
+                    val cn = ComponentName(ri.activityInfo.packageName, ri.activityInfo.name)
+                    AppEntry(
+                        key = cn.flattenToString(),
+                        label = ri.loadLabel(pm).toString(),
+                        icon = ri.loadIcon(pm).toBitmap(136, 136).asImageBitmap(),
+                        component = cn,
+                    )
+                } catch (e: Throwable) {
+                    null
+                }
             }
             .sortedBy { it.label.lowercase() }
     }
@@ -97,7 +102,8 @@ class SpeedWatcher(private val ctx: Context) {
     var kmh by mutableIntStateOf(0)
         private set
 
-    private val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    // Certains autoradios n'ont pas de service de localisation : on s'en passe plutôt que de planter.
+    private val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
     private var running = false
 
     private val listener = object : LocationListener {
@@ -114,8 +120,9 @@ class SpeedWatcher(private val ctx: Context) {
     @SuppressLint("MissingPermission")
     fun start() {
         if (running) return
+        val manager = lm ?: return
         try {
-            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener)
+            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener)
             running = true
         } catch (e: Exception) {
             running = false
@@ -124,7 +131,7 @@ class SpeedWatcher(private val ctx: Context) {
 
     fun stop() {
         if (!running) return
-        try { lm.removeUpdates(listener) } catch (e: Exception) {}
+        try { lm?.removeUpdates(listener) } catch (e: Exception) {}
         running = false
     }
 }

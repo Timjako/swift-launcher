@@ -4,9 +4,15 @@ import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Gravity
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -16,6 +22,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
 
@@ -33,16 +41,26 @@ class MainActivity : ComponentActivity() {
     private lateinit var speed: SpeedWatcher
     private lateinit var updater: Updater
 
+    /** Vrai quand l'appli a planté plusieurs fois de suite : on ne dessine rien et on rouvre l'ancien accueil. */
+    private var safeMode = false
+
     private var apps by mutableStateOf<List<AppEntry>>(emptyList())
     private var homeTick by mutableIntStateOf(0)
 
     private val locationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) speed.start()
+            if (granted && !safeMode) speed.start()
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        safeMode = CrashGuard.begin(this)
+        if (safeMode) {
+            enterSafeMode()
+            return
+        }
+
         prefs = Prefs(this)
         media = MediaWatcher()
         speed = SpeedWatcher(applicationContext)
@@ -50,6 +68,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val systemDark = isSystemInDarkTheme()
+            // Si l'écran tient quatre secondes, le lancement est réussi.
+            LaunchedEffect(Unit) {
+                delay(4000)
+                CrashGuard.healthy(applicationContext)
+            }
             BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
                 // On dessine sur une grille de 1024 unités de large, quelle que soit la densité de l'écran.
                 val scale = constraints.maxWidth / 1024f
@@ -73,14 +96,18 @@ class MainActivity : ComponentActivity() {
         }
 
         if (!hasLocationPermission()) {
-            locationPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+            try {
+                locationPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+            } catch (e: Exception) {
+            }
         }
     }
 
     override fun onResume() {
         super.onResume()
+        if (safeMode) return
         Thread {
-            val list = try { Apps.load(this) } catch (e: Exception) { emptyList() }
+            val list = try { Apps.load(this) } catch (e: Throwable) { emptyList() }
             runOnUiThread { apps = list }
         }.start()
         media.start()
@@ -88,40 +115,122 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        speed.stop()
+        if (!safeMode) speed.stop()
         super.onPause()
     }
 
     override fun onDestroy() {
-        media.stop()
+        if (!safeMode) {
+            media.stop()
+            // Une fermeture normale n'est pas un plantage.
+            CrashGuard.healthy(applicationContext)
+        }
         super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.hasCategory(Intent.CATEGORY_HOME)) homeTick++
+        if (!safeMode && intent.hasCategory(Intent.CATEGORY_HOME)) homeTick++
     }
+
+    // ------------------------------------------------------------ Mode de secours
+
+    private fun enterSafeMode() {
+        val old = oldHome()
+        if (old != null && tryStart(homeIntent(old))) {
+            finish()
+            return
+        }
+        showSafeScreen()
+    }
+
+    /** Écran très simple, sans Compose, pour le cas où il n'y a aucun autre accueil à ouvrir. */
+    private fun showSafeScreen() {
+        val d = resources.displayMetrics.density
+        val pad = (24 * d).toInt()
+
+        fun text(s: String, sp: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+            this.text = s
+            textSize = sp
+            setTextColor(color)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, 0, 0, (12 * d).toInt())
+        }
+
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+            setBackgroundColor(0xFF0B1220.toInt())
+            addView(text("Mode de secours", 26f, 0xFFFFFFFF.toInt(), bold = true))
+            addView(
+                text(
+                    "Swift Launcher s'est arrêté plusieurs fois de suite. Aucun autre accueil n'a été trouvé. " +
+                        "Tu peux réessayer, ou ouvrir les paramètres pour choisir un autre accueil.",
+                    16f,
+                    0xFFD6DBE6.toInt(),
+                ),
+            )
+            val trace = CrashGuard.lastTrace(this@MainActivity)
+            if (trace.isNotEmpty()) addView(text(trace.take(700), 11f, 0xFF8B93A5.toInt()))
+            addView(
+                LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.START
+                    addView(
+                        Button(this@MainActivity).apply {
+                            this.text = "Réessayer"
+                            setOnClickListener {
+                                CrashGuard.reset(this@MainActivity)
+                                recreate()
+                            }
+                        },
+                    )
+                    addView(
+                        Button(this@MainActivity).apply {
+                            this.text = "Paramètres"
+                            setOnClickListener { startSafely(Intent(Settings.ACTION_HOME_SETTINGS)) }
+                        },
+                    )
+                },
+            )
+        }
+        setContentView(ScrollView(this).apply { addView(column) })
+    }
+
+    // ------------------------------------------------------------ Outils
 
     private fun hasLocationPermission() =
         ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
-    private fun startSafely(intent: Intent) {
+    private fun tryStart(intent: Intent): Boolean =
         try {
             startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
         } catch (e: Exception) {
+            false
+        }
+
+    private fun startSafely(intent: Intent) {
+        if (!tryStart(intent)) {
             Toast.makeText(this, "Impossible d'ouvrir cet écran", Toast.LENGTH_SHORT).show()
         }
     }
 
-    private fun launch(cn: ComponentName) {
-        startSafely(
-            Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_LAUNCHER)
-                .setComponent(cn)
-                .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
-        )
-    }
+    private fun componentIntent(cn: ComponentName) =
+        Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setComponent(cn)
+            .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+
+    /** Pour rouvrir un accueil : avec la catégorie HOME, il se comporte comme s'il avait été appelé par la touche Accueil. */
+    private fun homeIntent(cn: ComponentName) =
+        Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_HOME)
+            .setComponent(cn)
+            .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+
+    private fun launch(cn: ComponentName) = startSafely(componentIntent(cn))
 
     private fun openByLabel(label: String) {
         val app = apps.firstOrNull { it.label.contains(label, ignoreCase = true) }
@@ -129,36 +238,43 @@ class MainActivity : ComponentActivity() {
         else Toast.makeText(this, "Application introuvable", Toast.LENGTH_SHORT).show()
     }
 
+    /** Le premier accueil installé qui n'est pas celui-ci (iCarLauncher sur l'autoradio). */
+    private fun oldHome(): ComponentName? {
+        return try {
+            val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            @Suppress("DEPRECATION")
+            val other = packageManager.queryIntentActivities(home, 0)
+                .firstOrNull { it.activityInfo.packageName != packageName }
+            other?.let { ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     /** Ouvre l'ancien accueil sans toucher à l'appli d'accueil par défaut. */
     private fun openOldHome() {
-        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        @Suppress("DEPRECATION")
-        val other = packageManager.queryIntentActivities(home, 0)
-            .firstOrNull { it.activityInfo.packageName != packageName }
-        if (other != null) {
-            launch(ComponentName(other.activityInfo.packageName, other.activityInfo.name))
-        } else {
-            Toast.makeText(this, "Ancien accueil introuvable", Toast.LENGTH_SHORT).show()
-        }
+        val old = oldHome()
+        if (old != null) startSafely(homeIntent(old))
+        else Toast.makeText(this, "Ancien accueil introuvable", Toast.LENGTH_SHORT).show()
     }
 
     private fun setBrightness(v: Float) {
         val value = v.coerceIn(0.05f, 1f)
-        if (Settings.System.canWrite(this)) {
-            try {
+        try {
+            if (Settings.System.canWrite(this)) {
                 Settings.System.putInt(
                     contentResolver,
                     Settings.System.SCREEN_BRIGHTNESS_MODE,
                     Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
                 )
                 Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, (value * 255).toInt())
-            } catch (e: Exception) {
+            } else if (!prefs.askedWriteSettings) {
+                prefs.askedWriteSettings = true
+                startSafely(
+                    Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")),
+                )
             }
-        } else if (!prefs.askedWriteSettings) {
-            prefs.askedWriteSettings = true
-            startSafely(
-                Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")),
-            )
+        } catch (e: Exception) {
         }
         val lp = window.attributes
         lp.screenBrightness = value
