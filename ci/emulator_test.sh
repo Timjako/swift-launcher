@@ -103,12 +103,17 @@ clickables() {
 }
 
 # Un appui à côté d'un réglage ouvert doit le refermer (on touche la carte de vitesse, sans bouton).
+# $2 : un texte qui n'existe que dans le réglage ouvert ; sans texte, on compte les éléments cliquables.
 closes_on_outside_tap() {
-  local name="$1" before after
-  before=$(clickables)
-  adb shell input tap 800 490; sleep 2
-  after=$(clickables)
-  note "$name : $before éléments cliquables ouvert, $after après un appui à côté."
+  local name="$1" probe="${2:-}" before after
+  count() {
+    if [ -n "$probe" ]; then grep -o "text=\"$probe\"" "$OUT/u.xml" 2>/dev/null | wc -l
+    else grep -o 'clickable="true"' "$OUT/u.xml" 2>/dev/null | wc -l; fi
+  }
+  clickables >/dev/null; before=$(count)
+  adb shell input tap 800 450; sleep 2
+  clickables >/dev/null; after=$(count)
+  note "$name : $before repère(s) ouvert, $after après un appui à côté."
   if [ "$before" -gt 0 ] && [ "$after" -ge "$before" ]; then
     fail "le réglage « $name » ne se ferme pas quand on touche à côté"
   fi
@@ -123,7 +128,7 @@ closes_on_outside_tap "éclairage"; shot 03b-eclairage-ferme
 alive || fail "plantage en refermant le réglage de l'éclairage"
 adb shell input tap "$BX" "$BY";  sleep 2; shot 04-luminosite
 alive || fail "plantage en ouvrant le réglage de la luminosité"
-closes_on_outside_tap "luminosité"; shot 04b-luminosite-ferme
+closes_on_outside_tap "luminosité" "Nuit"; shot 04b-luminosite-ferme
 alive || fail "plantage en refermant le réglage de la luminosité"
 adb shell input swipe 800 300 300 300 250; sleep 2; shot 05-glisser
 adb shell input keyevent KEYCODE_HOME; sleep 2
