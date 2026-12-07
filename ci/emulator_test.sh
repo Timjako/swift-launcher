@@ -217,7 +217,39 @@ else
     note "Bouton Accueil : l'autre accueil est resté devant ($(top | head -1 | tr -s ' '))."
   fi
   shot 09-bouton-accueil
-  # Une pause volontaire (« Ancien accueil ») ne doit pas être refermée : on ne la teste pas ici, elle est dans l'appli.
+
+  # Rafale : l'autre accueil est relancé plusieurs fois de suite, Swift Launcher doit finir devant.
+  for _ in 1 2 3 4 5; do
+    adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$GOLD" >/dev/null
+    sleep 0.4
+  done
+  sleep 3
+  if top | grep -q "$PKG/"; then note "Bouton Accueil : après une rafale de relances de l'autre accueil, Swift Launcher est devant."
+  else note "Bouton Accueil : après une rafale, l'autre accueil est resté devant ($(top | head -1 | tr -s ' '))."; fi
+
+  # Arrêt brutal du processus : le système ou le réveil doit relancer la garde, qui remet Swift Launcher devant.
+  if adb root 2>&1 | grep -qi "cannot run as root"; then
+    note "Bouton Accueil : arrêt brutal non testé (adb root indisponible)."
+  else
+    sleep 3
+    adb wait-for-device
+    PID=$(adb shell pidof "$PKG" | tr -d '\r')
+    if [ -n "$PID" ]; then
+      adb shell kill -9 "$PID"
+      sleep 1
+      T0=$(date +%s)
+      adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$GOLD" >/dev/null
+      for _ in $(seq 1 90); do
+        top | grep -q "$PKG/" && break
+        sleep 0.5
+      done
+      T1=$(date +%s)
+      if top | grep -q "$PKG/"; then note "Bouton Accueil : après un arrêt brutal, la garde est repartie et Swift Launcher est revenu devant en $((T1 - T0)) s."
+      else note "Bouton Accueil : après un arrêt brutal, la garde n'est pas repartie ($(top | head -1 | tr -s ' '))."; fi
+    else
+      note "Bouton Accueil : arrêt brutal non testé (processus introuvable)."
+    fi
+  fi
 fi
 # La garde s'arrête d'elle-même quand l'accès aux données d'utilisation est retiré ; le test suivant a besoin que l'autre accueil reste devant.
 adb shell appops set "$PKG" GET_USAGE_STATS deny

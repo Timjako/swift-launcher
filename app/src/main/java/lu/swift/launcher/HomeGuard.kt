@@ -13,13 +13,19 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -148,18 +154,29 @@ object HomeGuard {
         Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, android.net.Uri.parse("package:${ctx.packageName}"))
 }
 
-/** Service au premier plan qui surveille, sept fois par seconde, quelle appli vient de passer devant. */
+/**
+ * Service au premier plan qui impose Swift Launcher devant les autres accueils.
+ *
+ * La règle n'est pas « réagir quand l'autre accueil arrive » (un retour manqué laisserait l'autre accueil en place
+ * pour toujours) mais « tant que l'écran est allumé, que Swift Launcher n'est pas devant et que l'appli au premier plan
+ * est un autre accueil, on réessaie » : toutes les 0,7 s, sans limite.
+ */
 class GuardService : Service() {
 
-    private val handler = Handler(Looper.getMainLooper())
+    private val thread = HandlerThread("swift-guard").apply { start() }
+    private val handler = Handler(thread.looper)
     private var lastQuery = 0L
     private var fg: String? = null
     private var fgTime = 0L
     private var fgClass = ""
-    private var handled = 0L
     private var homes: Set<String> = emptySet()
     private var homesAt = 0L
     private val yanks = ArrayDeque<Long>()
+    private var nextTry = 0L
+    private var fails = 0
+    private var lastNoteText = ""
+    private var lastNoteAt = 0L
+    private var anchor: View? = null
     private var stopped = false
 
     private val tick = object : Runnable {
@@ -178,19 +195,53 @@ class GuardService : Service() {
     override fun onCreate() {
         super.onCreate()
         goForeground()
+        addAnchor()
         handler.post(tick)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         goForeground()
+        addAnchor()
         return START_STICKY
     }
 
     override fun onDestroy() {
         stopped = true
         HomeGuard.beat = 0L
-        handler.removeCallbacks(tick)
+        handler.removeCallbacksAndMessages(null)
+        thread.quitSafely()
+        try {
+            anchor?.let { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(it) }
+        } catch (e: Throwable) {
+        }
+        anchor = null
         super.onDestroy()
+    }
+
+    /**
+     * Une fenêtre d'un pixel, invisible et intouchable, posée par-dessus tout : tant qu'elle existe, Android considère
+     * que l'appli a une fenêtre visible, ce qui l'autorise à ouvrir un écran en arrière-plan et la protège mieux
+     * contre l'arrêt par le système.
+     */
+    private fun addAnchor() {
+        if (anchor != null || !AutoStart.allowed(this)) return
+        try {
+            val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val view = View(this)
+            val lp = WindowManager.LayoutParams(
+                1,
+                1,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT,
+            )
+            lp.gravity = Gravity.TOP or Gravity.START
+            wm.addView(view, lp)
+            anchor = view
+        } catch (e: Throwable) {
+        }
     }
 
     private fun goForeground() {
@@ -236,23 +287,37 @@ class GuardService : Service() {
         return homes
     }
 
+    /** Écrit une note, mais pas plus d'une fois toutes les 30 s pour le même texte (la garde tourne très vite). */
+    private fun note(text: String, now: Long) {
+        if (text == lastNoteText && now - lastNoteAt < 30_000L) return
+        lastNoteText = text
+        lastNoteAt = now
+        HomeGuard.note(applicationContext, text)
+    }
+
+    private fun screenOn(): Boolean = try {
+        (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+    } catch (e: Throwable) {
+        true
+    }
+
     @Suppress("DEPRECATION")
     private fun poll() {
         val app = applicationContext
         val prefs = Prefs(app)
-        HomeGuard.beat = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        HomeGuard.beat = now
         // Le service ne s'arrête jamais de lui-même : une autorisation qui disparaît un instant ne doit pas
         // le tuer, sinon rien ne le relancerait tant que Swift Launcher n'est pas devant. Seul l'écran l'arrête.
         if (!HomeGuard.readyCached(app)) return
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return
-        val now = System.currentTimeMillis()
+
         // Si l'horloge de l'autoradio recule (mise à l'heure par le GPS), on repart de zéro.
         if (lastQuery > now) {
             lastQuery = 0L
             fgTime = 0L
-            handled = 0L
         }
-        val from = if (lastQuery == 0L) now - 30_000L else lastQuery - 1_500L
+        val from = if (lastQuery == 0L) now - 10 * 60_000L else lastQuery - 1_500L
         val events = usm.queryEvents(from, now)
         val e = UsageEvents.Event()
         while (events.hasNextEvent()) {
@@ -266,34 +331,44 @@ class GuardService : Service() {
         lastQuery = now
 
         val pkg = fg ?: return
-        if (pkg == packageName || fgTime <= handled) return
+        // Swift Launcher est devant (selon le système et selon lui-même) : rien à faire.
+        if (pkg == packageName || HomeGuard.visible) {
+            fails = 0
+            return
+        }
         if (pkg !in otherHomes(now)) return
-        handled = fgTime
-
         // Un écran de type « applis récentes » rangé dans l'appli d'accueil d'origine n'est pas l'accueil : on le laisse.
         if (fgClass.contains("recent", ignoreCase = true)) return
-        // Swift Launcher est déjà devant : rien à faire.
-        if (HomeGuard.visible) return
+        if (!screenOn()) return
 
         if (now < prefs.guardPause) {
-            HomeGuard.note(app, "pause")
+            note("pause", now)
             return
         }
+        if (now < nextTry) return
+        // On réessaie toutes les 0,7 s ; après vingt échecs de suite, toutes les 3 s (sans jamais renoncer).
+        nextTry = now + if (fails > 20) 3_000L else 700L
 
-        // Seule limite : si l'autre accueil se relance plus de vingt fois en dix secondes, on souffle vingt secondes.
+        // Seule limite : si on relance plus de trente fois en vingt secondes, on souffle vingt secondes.
         yanks.addLast(now)
-        while (yanks.isNotEmpty() && now - yanks.first() > 10_000L) yanks.removeFirst()
-        if (yanks.size > 20) {
+        while (yanks.isNotEmpty() && now - yanks.first() > 20_000L) yanks.removeFirst()
+        if (yanks.size > 30) {
             prefs.guardPause = now + 20_000L
             yanks.clear()
-            HomeGuard.note(app, "boucle")
+            note("souffle", now)
             return
         }
-        if (AutoStart.bringToFront(app)) HomeGuard.note(app, "retour") else HomeGuard.note(app, "refus")
+        if (AutoStart.bringToFront(app)) {
+            fails++
+            note("retour " + pkg.substringAfterLast('.'), now)
+        } else {
+            fails++
+            note("refus", now)
+        }
     }
 }
 
-/** Réveil d'une minute : relance le service de garde s'il a disparu. */
+/** Réveil de vingt secondes : relance le service de garde s'il a disparu. */
 class GuardWatchReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         try {

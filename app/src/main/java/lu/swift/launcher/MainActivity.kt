@@ -171,7 +171,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (!safeMode && intent.hasCategory(Intent.CATEGORY_HOME)) {
-            homeTick++
+            // Un retour de la garde alors qu'on est déjà devant ne doit pas ramener à la première page.
+            if (!(HomeGuard.visible && intent.getBooleanExtra("guard", false))) homeTick++
             HomeGuard.sync(this)
         }
     }
@@ -369,7 +370,7 @@ class MainActivity : ComponentActivity() {
     private fun openOldHome() {
         val old = oldHome()
         if (old != null) {
-            HomeGuard.pauseFor(this, 15 * 60_000L)
+            HomeGuard.pauseFor(this, 2 * 60 * 60_000L)
             startSafely(homeIntent(old))
         } else {
             Toast.makeText(this, "Ancien accueil introuvable", Toast.LENGTH_SHORT).show()

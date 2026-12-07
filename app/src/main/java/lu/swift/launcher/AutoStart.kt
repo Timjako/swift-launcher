@@ -27,6 +27,7 @@ object AutoStart {
                 Intent(Intent.ACTION_MAIN)
                     .addCategory(Intent.CATEGORY_HOME)
                     .setClassName(ctx.packageName, MainActivity::class.java.name)
+                    .putExtra("guard", true)
                     .addFlags(
                         Intent.FLAG_ACTIVITY_NEW_TASK or
                             Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or
