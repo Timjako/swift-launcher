@@ -108,6 +108,11 @@ class Prefs(ctx: Context) {
         get() = sp.getLong("guardPause", 0L)
         set(v) { sp.edit().putLong("guardPause", v).apply() }
 
+    /** Dernier événement de la garde (« retour 17:35 », « boucle 17:35 »...), pour comprendre ce qu'elle a fait. */
+    var guardNote: String
+        get() = sp.getString("guardNote", "") ?: ""
+        set(v) { sp.edit().putString("guardNote", v).apply() }
+
     var order: List<String>
         get() = (sp.getString("order", "") ?: "").split("\n").filter { it.isNotEmpty() }
         set(v) { sp.edit().putString("order", v.joinToString("\n")).apply() }

@@ -1,12 +1,15 @@
 package lu.swift.launcher
 
+import android.app.AlarmManager
 import android.app.AppOpsManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -15,8 +18,12 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Le bouton Accueil de l'autoradio ouvre directement l'accueil d'origine, sans passer par l'accueil choisi dans Android.
@@ -28,6 +35,51 @@ import androidx.core.content.ContextCompat
 object HomeGuard {
 
     private const val USAGE_OP = "android:get_usage_stats"
+
+    /** Dernier battement du service (le service et l'écran sont dans le même processus) : 0 s'il ne tourne pas. */
+    @Volatile
+    var beat = 0L
+
+    private fun hhmm(t: Long) = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(t))
+
+    /** Note ce que la garde vient de faire. */
+    fun note(ctx: Context, what: String) {
+        try {
+            Prefs(ctx).guardNote = what + " " + hhmm(System.currentTimeMillis())
+        } catch (e: Throwable) {
+        }
+    }
+
+    /** Ligne d'état sous la tuile quand tout est autorisé. */
+    fun status(ctx: Context): String {
+        val now = System.currentTimeMillis()
+        val p = Prefs(ctx)
+        return when {
+            now - beat > 4_000L -> "Service arrêté"
+            now < p.guardPause -> "En pause jusqu'à " + hhmm(p.guardPause)
+            p.guardNote.isEmpty() -> "Activé"
+            else -> "Activé · " + p.guardNote
+        }
+    }
+
+    /** Un réveil par minute relance le service s'il a été arrêté par l'autoradio. */
+    fun scheduleWatch(ctx: Context) {
+        try {
+            val alarms = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val pending = PendingIntent.getBroadcast(
+                ctx,
+                11,
+                Intent(ctx, GuardWatchReceiver::class.java),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            alarms.setAndAllowWhileIdle(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                SystemClock.elapsedRealtime() + 60_000L,
+                pending,
+            )
+        } catch (e: Throwable) {
+        }
+    }
 
     fun usageAllowed(ctx: Context): Boolean = try {
         val ops = ctx.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
@@ -57,6 +109,7 @@ object HomeGuard {
         try {
             if (ready(app)) {
                 ContextCompat.startForegroundService(app, Intent(app, GuardService::class.java))
+                scheduleWatch(app)
             } else {
                 app.stopService(Intent(app, GuardService::class.java))
             }
@@ -117,6 +170,7 @@ class GuardService : Service() {
 
     override fun onDestroy() {
         stopped = true
+        HomeGuard.beat = 0L
         handler.removeCallbacks(tick)
         super.onDestroy()
     }
@@ -168,13 +222,18 @@ class GuardService : Service() {
     private fun poll() {
         val app = applicationContext
         val prefs = Prefs(app)
-        if (!HomeGuard.ready(app)) {
-            stopped = true
-            stopSelf()
-            return
-        }
+        HomeGuard.beat = System.currentTimeMillis()
+        // Le service ne s'arrête jamais de lui-même : une autorisation qui disparaît un instant ne doit pas
+        // le tuer, sinon rien ne le relancerait tant que Swift Launcher n'est pas devant. Seul l'écran l'arrête.
+        if (!HomeGuard.ready(app)) return
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return
         val now = System.currentTimeMillis()
+        // Si l'horloge de l'autoradio recule (mise à l'heure par le GPS), on repart de zéro.
+        if (lastQuery > now) {
+            lastQuery = 0L
+            fgTime = 0L
+            handled = 0L
+        }
         val from = if (lastQuery == 0L) now - 15_000L else lastQuery - 1_500L
         val events = usm.queryEvents(from, now)
         val e = UsageEvents.Event()
@@ -192,16 +251,30 @@ class GuardService : Service() {
         if (pkg !in otherHomes(now)) return
         handled = fgTime
 
-        if (now < prefs.guardPause) return
-
-        // Si l'autre accueil se relance sans cesse, on cesse de lutter dix minutes.
-        yanks.addLast(now)
-        while (yanks.isNotEmpty() && now - yanks.first() > 60_000L) yanks.removeFirst()
-        if (yanks.size > 6) {
-            prefs.guardPause = now + 10 * 60_000L
-            yanks.clear()
+        if (now < prefs.guardPause) {
+            HomeGuard.note(app, "pause")
             return
         }
-        AutoStart.bringToFront(app)
+
+        // Si l'autre accueil se relance sans cesse, on cesse de lutter une minute (pas plus : la garde doit revenir seule).
+        yanks.addLast(now)
+        while (yanks.isNotEmpty() && now - yanks.first() > 20_000L) yanks.removeFirst()
+        if (yanks.size > 5) {
+            prefs.guardPause = now + 60_000L
+            yanks.clear()
+            HomeGuard.note(app, "boucle")
+            return
+        }
+        if (AutoStart.bringToFront(app)) HomeGuard.note(app, "retour") else HomeGuard.note(app, "refus")
+    }
+}
+
+/** Réveil d'une minute : relance le service de garde s'il a disparu. */
+class GuardWatchReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        try {
+            HomeGuard.sync(context)
+        } catch (e: Throwable) {
+        }
     }
 }

@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
     // Garde du bouton Accueil : accès aux données d'utilisation donné ou non, interrupteur.
     private var usageOk by mutableStateOf(false)
     private var guardOn by mutableStateOf(true)
+    private var guardInfo by mutableStateOf("")
 
     private val locationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -87,6 +88,16 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 delay(4000)
                 CrashGuard.healthy(applicationContext)
+            }
+            // État de la garde du bouton Accueil, rafraîchi toutes les deux secondes ; on la relance si elle a disparu.
+            LaunchedEffect(Unit) {
+                while (true) {
+                    guardInfo = HomeGuard.status(applicationContext)
+                    if (guardInfo == "Service arrêté" && HomeGuard.ready(applicationContext)) {
+                        HomeGuard.sync(applicationContext)
+                    }
+                    delay(2000)
+                }
             }
             BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
                 // On dessine sur une grille de 1024 unités de large, quelle que soit la densité de l'écran.
@@ -202,12 +213,13 @@ class MainActivity : ComponentActivity() {
         !overlayOk -> "Active d'abord Démarrage auto"
         !usageOk -> "À activer"
         !guardOn -> "Coupé"
-        else -> "Activé"
+        else -> guardInfo.ifEmpty { "Activé" }
     }
 
     private fun guardLevel(): Int = when {
         !overlayOk || !usageOk -> 1
         !guardOn -> 0
+        guardInfo == "Service arrêté" || guardInfo.startsWith("En pause") -> 1
         else -> 2
     }
 
@@ -225,6 +237,7 @@ class MainActivity : ComponentActivity() {
             else -> {
                 guardOn = !guardOn
                 prefs.guard = guardOn
+                HomeGuard.resume(this)
                 HomeGuard.sync(this)
             }
         }
