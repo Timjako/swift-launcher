@@ -1,19 +1,27 @@
 package lu.swift.launcher
 
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.media.AudioManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import kotlin.math.roundToInt
 
@@ -126,6 +134,21 @@ class Prefs(ctx: Context) {
         get() = sp.getString("bar", null)?.split("\n")?.filter { it.isNotEmpty() } ?: DefaultBar
         set(v) { sp.edit().putString("bar", v.joinToString("\n")).apply() }
 
+    /** Appli de musique choisie pour la carte de l'accueil (son identifiant), vide si aucune. */
+    var musicApp: String
+        get() = sp.getString("musicApp", "") ?: ""
+        set(v) { sp.edit().putString("musicApp", v).apply() }
+
+    /** Trajets affichés en miles plutôt qu'en kilomètres. */
+    var miles: Boolean
+        get() = sp.getBoolean("miles", false)
+        set(v) { sp.edit().putBoolean("miles", v).apply() }
+
+    /** Le total des trajets compte aussi ce que l'accueil d'origine avait déjà enregistré. */
+    var tripBaseOn: Boolean
+        get() = sp.getBoolean("tripBaseOn", true)
+        set(v) { sp.edit().putBoolean("tripBaseOn", v).apply() }
+
     companion object {
         val DefaultBar = listOf("sys:carlink", "sys:settings")
     }
@@ -170,23 +193,160 @@ class SpeedWatcher(private val ctx: Context) {
     }
 }
 
-/**
- * Musique : désactivée pour l'instant.
- *
- * Lire le titre et la pochette demande l'accès aux notifications. Google Play Protect bloque
- * l'installation des applis qui déclarent cette autorisation quand elles viennent de Chrome.
- * La version qui gérait la musique est dans l'historique git (commit fefa3a2).
- */
-class MediaWatcher {
-    val access: Boolean = false
-    val title: String = ""
-    val artist: String = ""
-    val art: ImageBitmap? = null
-    val playing: Boolean = false
+/** État de la musique, gardé tant que le processus vit : l'écran peut être recréé sans perdre le titre. */
+object MediaState {
+    var title by mutableStateOf("")
+    var artist by mutableStateOf("")
+    var playing by mutableStateOf(false)
 
-    fun start() {}
-    fun stop() {}
-    fun playPause() {}
-    fun previous() {}
-    fun next() {}
+    /** Dernière annonce d'une appli de musique (horloge système), pour ne pas la contredire tout de suite. */
+    @Volatile
+    var announced = 0L
+}
+
+/**
+ * Musique sans « accès aux notifications » (Google Play Protect bloque l'installation des applis qui le demandent).
+ *
+ * - Les boutons envoient les touches multimédia d'Android à l'appli qui joue, sans aucune autorisation.
+ * - « En lecture » vient de l'état audio du système.
+ * - Le titre et l'artiste viennent des annonces que certaines applis diffusent (Spotify après avoir activé
+ *   « État de l'appareil » dans ses réglages, et la plupart des lecteurs de fichiers musicaux).
+ */
+class MediaWatcher(private val ctx: Context, private val prefs: Prefs) {
+
+    /** Appli de musique choisie (identifiant d'appli), vide si aucune. */
+    var appKey by mutableStateOf(prefs.musicApp)
+        private set
+
+    val title: String get() = MediaState.title
+    val artist: String get() = MediaState.artist
+    val playing: Boolean get() = MediaState.playing
+
+    private val main = Handler(Looper.getMainLooper())
+    private val audio = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private var registered = false
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            try {
+                val action = i.action ?: return
+                val track = i.getStringExtra("track") ?: i.getStringExtra("title")
+                val changed = action.endsWith("metachanged") || action.endsWith("metadatachanged")
+                if (changed && !track.isNullOrBlank()) {
+                    MediaState.title = track
+                    MediaState.artist = i.getStringExtra("artist") ?: ""
+                }
+                if (i.hasExtra("playing")) {
+                    MediaState.playing = i.getBooleanExtra("playing", false)
+                    MediaState.announced = SystemClock.elapsedRealtime()
+                } else if (changed) {
+                    MediaState.playing = true
+                    MediaState.announced = SystemClock.elapsedRealtime()
+                } else if (action.endsWith("playbackcomplete")) {
+                    MediaState.playing = false
+                    MediaState.announced = SystemClock.elapsedRealtime()
+                }
+            } catch (e: Throwable) {
+            }
+        }
+    }
+
+    private val poll = object : Runnable {
+        override fun run() {
+            try {
+                if (SystemClock.elapsedRealtime() - MediaState.announced > 2500L) {
+                    MediaState.playing = audio?.isMusicActive == true
+                }
+            } catch (e: Throwable) {
+            }
+            main.postDelayed(this, 1000L)
+        }
+    }
+
+    fun start() {
+        if (!registered) {
+            try {
+                val filter = IntentFilter()
+                Actions.forEach { filter.addAction(it) }
+                ContextCompat.registerReceiver(ctx, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+                registered = true
+            } catch (e: Throwable) {
+            }
+        }
+        main.removeCallbacks(poll)
+        main.post(poll)
+    }
+
+    fun stop() {
+        main.removeCallbacks(poll)
+        if (registered) {
+            try { ctx.unregisterReceiver(receiver) } catch (e: Throwable) {}
+            registered = false
+        }
+    }
+
+    fun choose(key: String) {
+        appKey = key
+        prefs.musicApp = key
+    }
+
+    fun playPause() {
+        val wasPlaying = MediaState.playing
+        send(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        MediaState.playing = !wasPlaying
+        MediaState.announced = SystemClock.elapsedRealtime()
+        if (!wasPlaying) {
+            // Si rien ne joue au bout de deux secondes, on s'adresse directement à l'appli choisie.
+            main.postDelayed({
+                try {
+                    if (audio?.isMusicActive != true) sendToApp(KeyEvent.KEYCODE_MEDIA_PLAY)
+                } catch (e: Throwable) {
+                }
+            }, 2000L)
+        }
+    }
+
+    fun previous() = send(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+
+    fun next() = send(KeyEvent.KEYCODE_MEDIA_NEXT)
+
+    private fun events(code: Int): List<KeyEvent> {
+        val t = SystemClock.uptimeMillis()
+        return listOf(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0), KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0))
+    }
+
+    private fun send(code: Int) {
+        try {
+            val am = audio ?: return
+            events(code).forEach { am.dispatchMediaKeyEvent(it) }
+        } catch (e: Throwable) {
+        }
+    }
+
+    private fun sendToApp(code: Int) {
+        try {
+            val pkg = ComponentName.unflattenFromString(appKey)?.packageName ?: return
+            events(code).forEach {
+                ctx.sendBroadcast(Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(pkg).putExtra(Intent.EXTRA_KEY_EVENT, it))
+            }
+        } catch (e: Throwable) {
+        }
+    }
+
+    companion object {
+        /** Annonces de titre et d'état diffusées par les lecteurs les plus courants. */
+        val Actions = listOf(
+            "com.spotify.music.metadatachanged",
+            "com.spotify.music.playbackstatechanged",
+            "com.android.music.metachanged",
+            "com.android.music.playstatechanged",
+            "com.android.music.playbackcomplete",
+            "com.htc.music.metachanged",
+            "com.miui.player.metachanged",
+            "com.sec.android.app.music.metachanged",
+            "com.amazon.mp3.metachanged",
+            "com.andrew.apollo.metachanged",
+            "com.real.IMP.metachanged",
+        )
+    }
 }

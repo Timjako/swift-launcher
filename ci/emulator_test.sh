@@ -288,6 +288,85 @@ fi
 alive || fail "plantage pendant le test du démarrage automatique"
 crashed && fail "plantage pendant le test du démarrage automatique"
 
+# ------------------------------------------------------------------ Musique
+# Un lecteur annonce son titre par diffusion (sans accès aux notifications) : la carte doit l'afficher.
+# (Informatif : seul un plantage fait échouer le test.)
+adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$PKG/.MainActivity" >/dev/null
+sleep 4
+adb shell am broadcast -a com.android.music.metachanged --es track "Titre CI" --es artist "Artiste CI" --ez playing true >/dev/null 2>&1
+sleep 2
+clickables >/dev/null
+shot 10-musique
+if grep -q "Titre CI" "$OUT/u.xml" && grep -q "Artiste CI" "$OUT/u.xml"; then
+  note "Musique : le titre et l'artiste annoncés par un lecteur s'affichent sur la carte."
+else
+  note "Musique : le titre annoncé n'apparaît pas sur la carte. Textes vus : $(grep -o 'text="[^"]\+"' "$OUT/u.xml" | head -12 | tr '\n' ' ')"
+fi
+# Les boutons envoient les touches multimédia : sans lecteur actif, rien ne doit planter.
+adb shell input keyevent KEYCODE_MEDIA_PLAY_PAUSE
+adb shell input keyevent KEYCODE_MEDIA_NEXT
+alive || fail "plantage pendant le test de la musique"
+crashed && fail "plantage pendant le test de la musique"
+
+# ------------------------------------------------------------------ Trajets
+# Faux GPS de l'émulateur : une voiture qui roule vers le nord à environ 60 km/h pendant une trentaine de secondes.
+# Le trajet doit apparaître « En cours » dans l'écran Trajets, et survivre à un arrêt de l'appli.
+# (Informatif : seul un plantage fait échouer le test.)
+adb shell cmd location set-location-enabled true >/dev/null 2>&1 || true
+adb shell settings put secure location_mode 3 >/dev/null 2>&1 || true
+adb shell pm grant "$PKG" android.permission.ACCESS_FINE_LOCATION >/dev/null 2>&1 || true
+adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$PKG/.MainActivity" >/dev/null
+sleep 4
+adb shell dumpsys activity services "$PKG" > "$OUT/services-trips.txt" 2>&1
+if grep -q "TripService" "$OUT/services-trips.txt"; then note "Trajets : le service d'enregistrement tourne."; else note "Trajets : le service d'enregistrement ne tourne pas."; fi
+
+geo() {  # longitude latitude altitude vitesse(en nœuds)
+  local r
+  r=$(adb emu geo fix "$1" "$2" "$3" 10 "$4" 2>&1 | tr -d '\r' | tr '\n' ' ')
+  case "$r" in *KO*) r=$(adb emu geo fix "$1" "$2" "$3" 2>&1 | tr -d '\r' | tr '\n' ' ');; esac
+  echo "$r"
+}
+GEO1=""
+for i in $(seq 1 32); do
+  LAT=$(awk -v i="$i" 'BEGIN { printf "%.6f", 49.610000 + i * 0.00015 }')
+  ALT=$(awk -v i="$i" 'BEGIN { printf "%.1f", 300 + i * 0.4 }')
+  R=$(geo 6.130000 "$LAT" "$ALT" 32)
+  [ -z "$GEO1" ] && GEO1="$R" && note "Trajets : réponse de l'émulateur au faux GPS : ${R:-vide}"
+  sleep 0.7
+done
+sleep 2
+adb shell input tap 800 480; sleep 3
+clickables >/dev/null
+shot 11-trajets
+TXT=$(grep -o 'text="[^"]\+"' "$OUT/u.xml" | head -30 | tr '\n' ' ')
+if grep -q "Historique" "$OUT/u.xml"; then
+  if grep -q "En cours" "$OUT/u.xml"; then
+    note "Trajets : l'écran s'ouvre et le trajet simulé apparaît « En cours ». Textes vus : $TXT"
+  else
+    note "Trajets : l'écran s'ouvre mais aucun trajet en cours n'apparaît. Textes vus : $TXT"
+  fi
+else
+  note "Trajets : l'écran ne s'ouvre pas en touchant la carte de vitesse. Textes vus : $TXT"
+fi
+alive || fail "plantage pendant le test des trajets"
+
+# Arrêt de l'appli : au prochain lancement, le trajet ouvert doit être repris, pas perdu.
+adb shell am force-stop "$PKG"
+sleep 2
+adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$PKG/.MainActivity" >/dev/null
+sleep 5
+adb shell input tap 800 480; sleep 3
+clickables >/dev/null
+shot 12-trajets-apres-arret
+if grep -q "En cours" "$OUT/u.xml"; then
+  note "Trajets : après un arrêt de l'appli, le trajet ouvert est repris."
+else
+  note "Trajets : après un arrêt de l'appli, le trajet ouvert n'apparaît plus. Textes vus : $(grep -o 'text="[^"]\+"' "$OUT/u.xml" | head -20 | tr '\n' ' ')"
+fi
+adb shell input keyevent KEYCODE_HOME; sleep 2
+alive || fail "plantage pendant le test de reprise des trajets"
+crashed && fail "plantage pendant le test des trajets"
+
 # ------------------------------------------------------------------ Mode de secours
 # On repart d'un processus arrêté, puis trois lancements à froid coupés net avant d'être « sains » :
 # le troisième doit rouvrir l'ancien accueil.

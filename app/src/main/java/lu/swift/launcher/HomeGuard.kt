@@ -373,6 +373,7 @@ class GuardWatchReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         try {
             HomeGuard.sync(context)
+            Trips.ensureService(context)
         } catch (e: Throwable) {
         }
     }

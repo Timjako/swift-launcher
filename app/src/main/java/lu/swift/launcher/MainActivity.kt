@@ -63,7 +63,10 @@ class MainActivity : ComponentActivity() {
 
     private val locationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted && !safeMode) speed.start()
+            if (granted && !safeMode) {
+                speed.start()
+                Trips.ensureService(this)
+            }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -76,7 +79,7 @@ class MainActivity : ComponentActivity() {
         }
 
         prefs = Prefs(this)
-        media = MediaWatcher()
+        media = MediaWatcher(applicationContext, prefs)
         speed = SpeedWatcher(applicationContext)
         updater = Updater(applicationContext)
         autoOn = prefs.autoStart
@@ -144,6 +147,8 @@ class MainActivity : ComponentActivity() {
         }.start()
         media.start()
         if (hasLocationPermission()) speed.start()
+        // Enregistrement des trajets : le service reste actif même quand une autre appli est devant.
+        Trips.ensureService(this)
         overlayOk = AutoStart.allowed(this)
         usageOk = HomeGuard.usageAllowed(this)
         lastBoot = prefs.lastBoot

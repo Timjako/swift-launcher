@@ -2,14 +2,14 @@
 
 Accueil perso pour l'autoradio Android de la Suzuki Swift Sport.
 
-- Page d'accueil : voiture avec éclairage réglable, musique (désactivée pour l'instant), vitesse.
+- Page d'accueil : voiture avec éclairage réglable, lecteur de musique, vitesse (toucher la carte de vitesse ouvre les trajets).
 - Page des applications : on glisse vers la gauche, ou on touche le bouton en bas de la barre.
 - Barre de gauche : luminosité (avec choix Auto / Jour / Nuit), puis les raccourcis (Car Link et Paramètres au départ), puis le bouton des applications.
 - Bouton Accueil de l'autoradio : il ouvre directement l'accueil d'origine (réglage « Sélection du launcher d'accueil » de l'usine, qui ne propose que les accueils du fabricant). La tuile « Bouton Accueil » active une garde permanente : tant que l'écran est allumé et que l'appli au premier plan est un autre accueil, Swift Launcher se remet devant, en réessayant toutes les 0,7 s sans limite (un retour manqué ne laisse donc jamais l'autre accueil en place). Elle demande « Afficher par-dessus les autres applis » et « Accès aux données d'utilisation » (aucune des deux n'est bloquée par Play Protect). Elle se tait deux heures après « Ancien accueil » (ou jusqu'au retour dans Swift Launcher) et en mode de secours. Seule limite : au-delà de trente relances en vingt secondes, elle souffle vingt secondes. Un service au premier plan la porte, avec une fenêtre invisible d'un pixel qui autorise l'ouverture en arrière-plan ; un réveil toutes les vingt secondes relance le service s'il a été arrêté.
 - Déplacer une appli : appui long, puis glisser. Sur une autre appli, elle prend sa place. Rien d'autre ne bouge pendant le glissement (ni la page, ni la grille ; la grille ne défile que si on tient l'appli tout au bord haut ou bas).
 - Ajouter un raccourci : glisser une appli sur la barre de gauche, un trait montre où elle se posera (6 raccourcis au maximum, les boutons rétrécissent un peu).
 - Déplacer ou retirer un raccourci : appui long dessus, puis le glisser ailleurs dans la barre, ou en dehors de la barre pour le retirer. « Organiser » puis « Tout remettre » rétablit la barre d'origine.
-- « Mise à jour », « Démarrage auto », « Ancien accueil » et « Organiser » se rangent à la suite des applis, comme des applis.
+- « Trajets », « Mise à jour », « Démarrage auto », « Bouton Accueil », « Ancien accueil » et « Organiser » se rangent à la suite des applis, comme des applis.
 
 ## Installer
 
@@ -51,11 +51,26 @@ Pour reprendre l'ancien accueil à la main : Paramètres > Applications par déf
 
 Chaque modification poussée sur `main` lance trois étapes (onglet Actions) :
 
-1. compilation, puis contrôle de l'APK : signature, et refus si le manifeste contient une autorisation que Play Protect bloque (accès aux notifications, accessibilité, SMS, journal d'appels, administrateur d'appareil) ;
-2. essai sur un émulateur Android 13 en 1024x600 : installation, mise en accueil, parcours des écrans, test du mode de secours. Les captures sont dans la pré-version `screens` ;
+1. compilation, tests du moteur de trajets, puis contrôle de l'APK : signature, et refus si le manifeste contient une autorisation que Play Protect bloque (accès aux notifications, accessibilité, SMS, journal d'appels, administrateur d'appareil) ;
+2. essai sur un émulateur Android 13 en 1024x600 : installation, mise en accueil, parcours des écrans, glisser-déposer, garde du bouton Accueil, un trajet simulé par faux GPS, une annonce de musique, test du mode de secours. Les captures sont dans la pré-version `screens` ;
 3. publication de la release `latest`, sauf si le test a trouvé un plantage.
 Le secret `KEYSTORE_PASSWORD` doit exister dans Settings > Secrets and variables > Actions.
 
+## Trajets
+
+Un service au premier plan écoute le GPS de l'autoradio, même quand une autre appli est devant (navigation, CarPlay). Un trajet commence quand la voiture roule sur trois positions de suite (6 km/h ou plus). Il se termine après cinq minutes sans mouvement ; un arrêt plus court (feu, courses éclair) reste dans le même trajet. Les trajets de moins de 100 m ne sont pas gardés. L'enregistrement est écrit sur l'autoradio toutes les 15 secondes : une coupure de courant ne perd pas le trajet, il reprend ou se termine au redémarrage.
+
+L'écran « Trajets » (tuile à la suite des applis, ou toucher la carte de vitesse) montre le temps et la distance totaux, le dénivelé cumulé, le nombre de trajets et l'historique. Un trajet s'ouvre sur son tracé (de bleu à ambre selon la vitesse), la courbe de vitesse, la durée, le temps en mouvement, la vitesse moyenne et maximale, le dénivelé. Le réglage permet de passer en miles, d'effacer l'historique et de compter ou non ce que l'accueil d'origine avait déjà enregistré (476,4 km, 14 h 48, 37 trajets au 7 décembre 2026). Les trajets déjà faits restent dans l'accueil d'origine : ses données ne sont pas lisibles depuis une autre appli.
+
+Le calcul (départ, arrêt, distance, dénivelé lissé) est dans `TripEngine.kt`, sans dépendance à Android ; `TripEngineTest.kt` le vérifie à chaque compilation avec des trajets simulés.
+
 ## Musique
 
-Lire le titre et la pochette demande l'accès aux notifications. Google Play Protect bloque les applis qui déclarent cette autorisation quand elles sont installées depuis Chrome (« Appli bloquée pour protéger votre appareil »). La carte musique est donc désactivée. Le code qui la gérait est dans l'historique git (commit `fefa3a2`).
+Lire le titre et la pochette demande l'accès aux notifications, que Google Play Protect bloque quand l'appli est installée depuis Chrome. La carte fonctionne donc sans :
+
+- les boutons précédent, lecture/pause et suivant envoient les touches multimédia d'Android à l'appli qui joue (sans autorisation) ; si rien ne joue deux secondes après « lecture », la touche est envoyée directement à l'appli choisie ;
+- « en lecture » vient de l'état audio du système ;
+- toucher la carte ouvre l'appli de musique choisie (« Changer » pour en prendre une autre) ;
+- le titre et l'artiste s'affichent quand l'appli les annonce : Spotify après avoir activé « État de l'appareil » dans ses réglages, et la plupart des lecteurs de fichiers musicaux. Les autres applis n'annoncent rien : la carte montre alors leur nom.
+
+L'ancienne version, avec accès aux notifications, est dans l'historique git (commit `fefa3a2`).

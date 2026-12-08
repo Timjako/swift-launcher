@@ -46,6 +46,7 @@ object AutoStart {
         prefs.lastBoot = System.currentTimeMillis()
         HomeGuard.resume(app)
         HomeGuard.sync(app)
+        Trips.ensureService(app)
         if (!prefs.autoStart) return
         bringToFront(app)
         schedule(app, 10_000L, 1)
@@ -77,6 +78,7 @@ class BootReceiver : BroadcastReceiver() {
         try {
             if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
                 HomeGuard.sync(context)
+                Trips.ensureService(context)
                 if (Prefs(context).autoStart) AutoStart.bringToFront(context)
             } else {
                 AutoStart.onBoot(context)

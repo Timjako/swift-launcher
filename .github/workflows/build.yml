@@ -49,11 +49,15 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: gradle --no-daemon --console=plain "$TASK" 2>&1 | tee build.log
 
+      - name: Tests du moteur de trajets
+        shell: bash
+        run: gradle --no-daemon --console=plain testDebugUnitTest 2>&1 | tee test.log
+
       - name: Résumé des erreurs
         if: failure()
         shell: bash
         run: |
-          ERR=$(grep -E "^e: |error:|What went wrong|Execution failed|Could not " -A3 build.log | head -c 3500 || true)
+          ERR=$(cat build.log test.log 2>/dev/null | grep -E "^e: |error:|What went wrong|Execution failed|Could not |FAILED|AssertionError|expected" -A3 | head -c 3500 || true)
           ERR="${ERR//'%'/'%25'}"
           ERR="${ERR//$'\r'/'%0D'}"
           ERR="${ERR//$'\n'/'%0A'}"

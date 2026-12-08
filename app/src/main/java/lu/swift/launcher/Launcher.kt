@@ -145,7 +145,7 @@ val DayPal = Pal(
 private const val SUN = "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M12 2.5v2.2 M12 19.3v2.2 M2.5 12h2.2 M19.3 12h2.2 M5.3 5.3l1.6 1.6 M17.1 17.1l1.6 1.6 M18.7 5.3l-1.6 1.6 M6.9 17.1l-1.6 1.6"
 private const val SUN_SMALL = "M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z M12 3v2 M12 19v2 M3 12h2 M19 12h2"
 private const val PHONE = "M8 2.5h8a1.5 1.5 0 0 1 1.5 1.5v16a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 20V4A1.5 1.5 0 0 1 8 2.5z M10.5 18.5h3"
-private const val SLIDERS = "M4 7h10 M18 7h2 M4 17h2 M10 17h10 M16 5a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M8 15a2 2 0 1 0 0 4a2 2 0 1 0 0-4z"
+internal const val SLIDERS = "M4 7h10 M18 7h2 M4 17h2 M10 17h10 M16 5a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M8 15a2 2 0 1 0 0 4a2 2 0 1 0 0-4z"
 private const val HOUSE = "M4 11l8-7 8 7 M6 10v10h12V10 M10 20v-6h4v6"
 private const val NOTE = "M9 18V6l10-2v12 M6.5 15.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z M16.5 13.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z"
 private const val PREV = "M6.5 5v14 M18 5.5v13L9 12z"
@@ -161,7 +161,7 @@ private const val SHIELD = "M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z M9 12l2
 private const val UNDO = "M4 12a8 8 0 1 0 2.6-5.9 M4 4v5h5"
 
 @Composable
-private fun Glyph(
+internal fun Glyph(
     d: String,
     color: Color,
     size: Dp,
@@ -196,7 +196,7 @@ private fun GridGlyph(color: Color, size: Dp) {
 
 // ---------------------------------------------------------------- Petits outils
 
-private fun ts(
+internal fun ts(
     color: Color,
     size: Int,
     weight: FontWeight = FontWeight.Medium,
@@ -212,7 +212,7 @@ private fun ts(
 
 /** Appui avec un léger effet de pression, sans ondulation. */
 @Composable
-private fun Modifier.tap(onClick: () -> Unit): Modifier {
+internal fun Modifier.tap(onClick: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val s by animateFloatAsState(if (pressed) 0.94f else 1f, tween(90), label = "press")
@@ -225,7 +225,7 @@ private fun Modifier.tap(onClick: () -> Unit): Modifier {
 }
 
 /** Absorbe les appuis : ils ne traversent pas jusqu'au fond qui referme le réglage. */
-private fun Modifier.swallowTaps(): Modifier = pointerInput(Unit) { detectTapGestures { } }
+internal fun Modifier.swallowTaps(): Modifier = pointerInput(Unit) { detectTapGestures { } }
 
 private val Swatches = listOf(
     "Blanc" to 0xFFFFFFFF,
@@ -237,7 +237,7 @@ private val Swatches = listOf(
     "Violet" to 0xFFA47BFF,
 )
 
-private val Squircle = RoundedCornerShape(percent = 22)
+internal val Squircle = RoundedCornerShape(percent = 22)
 
 // ---------------------------------------------------------------- Écran principal
 
@@ -276,6 +276,8 @@ fun LauncherScreen(
 
     var showBright by remember { mutableStateOf(false) }
     var showGlow by remember { mutableStateOf(false) }
+    var showTrips by remember { mutableStateOf(false) }
+    var showMusicPick by remember { mutableStateOf(false) }
     var glowOn by remember { mutableStateOf(prefs.glowOn) }
     var glowColor by remember { mutableStateOf(Color(prefs.glowColor)) }
     var glowLevel by remember { mutableIntStateOf(prefs.glowLevel) }
@@ -295,16 +297,22 @@ fun LauncherScreen(
 
     val dayAlpha by animateFloatAsState(if (dark) 0f else 1f, tween(400), label = "day")
 
+    // L'appli de musique choisie, retrouvée parmi les applis installées.
+    val musicApp = remember(apps, media.appKey) { apps.firstOrNull { it.key == media.appKey } }
+
     LaunchedEffect(homeTick) {
         if (homeTick > 0) {
             showBright = false
             showGlow = false
+            showTrips = false
+            showMusicPick = false
             pager.animateScrollToPage(0)
         }
     }
 
-    BackHandler(enabled = showBright || showGlow || pager.currentPage == 1) {
+    BackHandler(enabled = showMusicPick || showBright || showGlow || pager.currentPage == 1) {
         when {
+            showMusicPick -> showMusicPick = false
             showBright -> showBright = false
             showGlow -> showGlow = false
             else -> scope.launch { pager.animateScrollToPage(0) }
@@ -333,10 +341,18 @@ fun LauncherScreen(
                 },
                 onBarChange = { setBar(it) },
                 onTogglePage = {
-                    scope.launch { pager.animateScrollToPage(if (pager.currentPage == 0) 1 else 0) }
+                    if (showTrips) {
+                        showTrips = false
+                    } else {
+                        scope.launch { pager.animateScrollToPage(if (pager.currentPage == 0) 1 else 0) }
+                    }
                 },
             )
-            HorizontalPager(
+            if (showTrips) {
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    TripsScreen(pal, prefs) { showTrips = false }
+                }
+            } else HorizontalPager(
                 state = pager,
                 userScrollEnabled = !showGlow && !drag.active,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -367,6 +383,14 @@ fun LauncherScreen(
                         },
                         media = media,
                         speed = speed,
+                        musicApp = musicApp,
+                        onMusicOpen = {
+                            val app = musicApp
+                            if (app != null) onLaunch(app) else showMusicPick = true
+                        },
+                        onMusicPick = { showMusicPick = true },
+                        trip = Trips.live,
+                        onTrips = { showTrips = true },
                     )
                 } else {
                     AppsPage(
@@ -382,6 +406,7 @@ fun LauncherScreen(
                         guardSub = guardSub,
                         guardLevel = guardLevel,
                         onGuard = onGuard,
+                        onTrips = { showTrips = true },
                         drag = drag,
                         barCustom = bar != Prefs.DefaultBar,
                         onResetBar = { setBar(Prefs.DefaultBar) },
@@ -419,6 +444,21 @@ fun LauncherScreen(
                     themeSel = it
                     prefs.theme = it
                 },
+            )
+        }
+
+        if (showMusicPick) {
+            MusicPicker(
+                pal = pal,
+                apps = apps,
+                selected = media.appKey,
+                onPick = { app ->
+                    val first = media.appKey.isEmpty()
+                    media.choose(app.key)
+                    showMusicPick = false
+                    if (first) onLaunch(app)
+                },
+                onClose = { showMusicPick = false },
             )
         }
 
@@ -725,6 +765,11 @@ private fun HomePage(
     onLevel: (Int) -> Unit,
     media: MediaWatcher,
     speed: Int,
+    musicApp: AppEntry?,
+    onMusicOpen: () -> Unit,
+    onMusicPick: () -> Unit,
+    trip: TripInfo?,
+    onTrips: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
         Row(
@@ -739,8 +784,8 @@ private fun HomePage(
                 Modifier.weight(1f).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                MusicCard(Modifier.weight(1f).fillMaxWidth(), pal, media)
-                SpeedCard(Modifier.fillMaxWidth().height(150.dp), pal, speed)
+                MusicCard(Modifier.weight(1f).fillMaxWidth(), pal, media, musicApp, onMusicOpen, onMusicPick)
+                SpeedCard(Modifier.fillMaxWidth().height(150.dp), pal, speed, trip, onTrips)
             }
         }
         if (showGlow) {
@@ -871,14 +916,23 @@ private fun GlowPanel(
 }
 
 @Composable
-private fun MusicCard(modifier: Modifier, pal: Pal, media: MediaWatcher) {
+private fun MusicCard(
+    modifier: Modifier,
+    pal: Pal,
+    media: MediaWatcher,
+    app: AppEntry?,
+    onOpen: () -> Unit,
+    onPick: () -> Unit,
+) {
     val shape = RoundedCornerShape(28.dp)
     Column(
         modifier.clip(shape).background(pal.tile).border(1.dp, pal.hair, shape).padding(20.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .pointerInput(Unit) { detectTapGestures(onTap = { onOpen() }) },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -889,24 +943,39 @@ private fun MusicCard(modifier: Modifier, pal: Pal, media: MediaWatcher) {
                     .background(Brush.linearGradient(listOf(Color(0xFFFF6A8A), Color(0xFFE0204A)))),
                 contentAlignment = Alignment.Center,
             ) {
-                val art = media.art
-                if (art != null) {
-                    Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (app != null) {
+                    Image(app.icon, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 } else {
                     Glyph(NOTE, Color.White, 70.dp, 1.5f)
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val title = if (media.title.isNotEmpty()) media.title else "Musique"
-                val artist = if (media.title.isNotEmpty()) media.artist else "Pas encore disponible"
+                val known = media.title.isNotEmpty()
+                val title = when {
+                    known -> media.title
+                    app != null -> app.label
+                    else -> "Musique"
+                }
+                val sub = when {
+                    known -> media.artist
+                    app != null -> "Touche pour ouvrir"
+                    else -> "Touche pour choisir ton appli de musique"
+                }
                 BasicText(
                     title,
                     style = ts(pal.ink, 24, FontWeight.SemiBold, lineHeight = 29.sp),
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (artist.isNotEmpty()) {
-                    BasicText(artist, style = ts(pal.dim, 18), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (sub.isNotEmpty()) {
+                    BasicText(sub, style = ts(pal.dim, 18), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                if (app != null) {
+                    Box(
+                        Modifier.padding(top = 4.dp).height(36.dp).tap(onPick).clip(RoundedCornerShape(18.dp))
+                            .background(pal.ink.copy(alpha = 0.08f)).padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { BasicText("Changer d'appli", style = ts(pal.dim, 14, FontWeight.SemiBold)) }
                 }
             }
         }
@@ -934,11 +1003,94 @@ private fun MusicCard(modifier: Modifier, pal: Pal, media: MediaWatcher) {
     }
 }
 
+private val MusicPackages = setOf(
+    "com.spotify.music", "com.google.android.apps.youtube.music", "deezer.android.app", "com.apple.android.music",
+    "com.amazon.mp3", "org.videolan.vlc", "com.maxmpz.audioplayer", "com.android.music", "com.google.android.music",
+    "org.lineageos.eleven", "com.soundcloud.android", "com.aspiro.tidal", "com.qobuz.music",
+)
+
+private fun looksLikeMusic(app: AppEntry): Boolean {
+    if (app.component.packageName in MusicPackages) return true
+    val l = app.label.lowercase()
+    return listOf("music", "musique", "radio", "player", "lecteur", "podcast", "spotify", "deezer").any { it in l }
+}
+
+/** Liste des applis, celles de musique d'abord : on choisit celle que la carte ouvre. */
 @Composable
-private fun SpeedCard(modifier: Modifier, pal: Pal, speed: Int) {
+private fun MusicPicker(
+    pal: Pal,
+    apps: List<AppEntry>,
+    selected: String,
+    onPick: (AppEntry) -> Unit,
+    onClose: () -> Unit,
+) {
+    val sorted = remember(apps) { apps.sortedWith(compareBy({ !looksLikeMusic(it) }, { it.label.lowercase() })) }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.3f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClose() },
+        contentAlignment = Alignment.Center,
+    ) {
+        val shape = RoundedCornerShape(26.dp)
+        Column(
+            Modifier
+                .width(660.dp)
+                .clip(shape)
+                .background(pal.pop)
+                .border(1.dp, pal.hair, shape)
+                .swallowTaps()
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            BasicText("Ton appli de musique", style = ts(pal.ink, 24, FontWeight.SemiBold))
+            BasicText(
+                "Les boutons précédent, lecture et suivant commandent l'appli qui joue. Ici, tu choisis celle que la carte ouvre.",
+                style = ts(pal.dim, 15),
+            )
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(6),
+                modifier = Modifier.fillMaxWidth().height(330.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(sorted, key = { it.key }) { app ->
+                    Column(
+                        Modifier.tap { onPick(app) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Image(
+                            app.icon,
+                            null,
+                            Modifier
+                                .size(64.dp)
+                                .then(if (app.key == selected) Modifier.border(3.dp, pal.ink, Squircle) else Modifier),
+                        )
+                        BasicText(
+                            app.label,
+                            modifier = Modifier.fillMaxWidth(),
+                            style = ts(pal.ink, 13, align = TextAlign.Center),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeedCard(modifier: Modifier, pal: Pal, speed: Int, trip: TripInfo?, onTrips: () -> Unit) {
     val shape = RoundedCornerShape(28.dp)
     Box(
-        modifier.clip(shape).background(pal.tile).border(1.dp, pal.hair, shape).padding(horizontal = 24.dp),
+        modifier
+            .clip(shape)
+            .background(pal.tile)
+            .border(1.dp, pal.hair, shape)
+            .pointerInput(Unit) { detectTapGestures(onTap = { onTrips() }) }
+            .padding(horizontal = 24.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -960,6 +1112,18 @@ private fun SpeedCard(modifier: Modifier, pal: Pal, speed: Int) {
                 style = ts(pal.dim, 26),
             )
         }
+        // Coin du haut : le trajet en cours (ou un renvoi vers les trajets).
+        val label = if (trip != null) {
+            String.format(java.util.Locale.FRANCE, "%.1f km", trip.meters / 1000.0) + " · " + (trip.durationMs / 60_000L) + " min  ›"
+        } else {
+            "Trajets  ›"
+        }
+        BasicText(
+            label,
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp),
+            style = ts(if (trip != null) Color(0xFFFFB02E) else pal.dim, 15, FontWeight.SemiBold),
+            maxLines = 1,
+        )
     }
 }
 
@@ -979,6 +1143,7 @@ private fun AppsPage(
     guardSub: String,
     guardLevel: Int,
     onGuard: () -> Unit,
+    onTrips: () -> Unit,
     drag: DragController,
     barCustom: Boolean,
     onResetBar: () -> Unit,
@@ -1097,6 +1262,12 @@ private fun AppsPage(
 
             // Les réglages de l'appli se rangent à la suite des applis, comme des applis.
             if (!editing) {
+                item(key = "sys-trips") {
+                    SysCell(
+                        "Trajets", "", ROUTE_GLYPH,
+                        listOf(0xFFFF8A3D, 0xFFE0521F), null, pal, onTrips,
+                    )
+                }
                 item(key = "sys-update") {
                     SysCell(
                         "Mise à jour", updater.status, DOWNLOAD,
