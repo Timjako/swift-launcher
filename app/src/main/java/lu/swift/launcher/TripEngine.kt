@@ -168,6 +168,10 @@ class TripEngine(
             return
         }
         // Pas encore de trajet : il commence quand la voiture roule sur trois positions de suite.
+        if (jumped(p, f)) {
+            streak.clear()
+            return
+        }
         val kmh = speedMps(p, f) * 3.6
         if (kmh >= 6.0) {
             if (streak.isEmpty()) streak.add(p)
@@ -229,9 +233,16 @@ class TripEngine(
         }
     }
 
+    /** Position qui saute d'un point à un autre plus vite que n'importe quelle voiture (252 km/h) : erreur du GPS. */
+    private fun jumped(p: Fix, f: Fix): Boolean {
+        val dt = (f.timeMs - p.timeMs) / 1000.0
+        return dt > 0.0 && Geo.meters(p.lat, p.lon, f.lat, f.lon) / dt > 70.0
+    }
+
     private fun step(c: Cur, p: Fix, f: Fix) {
         val dtMs = f.timeMs - p.timeMs
         if (dtMs <= 0L) return
+        if (jumped(p, f)) return
         val d = Geo.meters(p.lat, p.lon, f.lat, f.lon)
         val v = speedMps(p, f)
         val kmh = v * 3.6

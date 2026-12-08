@@ -293,14 +293,14 @@ crashed && fail "plantage pendant le test du démarrage automatique"
 # (Informatif : seul un plantage fait échouer le test.)
 adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$PKG/.MainActivity" >/dev/null
 sleep 4
-adb shell am broadcast -a com.android.music.metachanged --es track "Titre CI" --es artist "Artiste CI" --ez playing true >/dev/null 2>&1
+adb shell am broadcast -a com.android.music.metachanged --es track TitreCI --es artist ArtisteCI --ez playing true > "$OUT/broadcast.txt" 2>&1
 sleep 2
 clickables >/dev/null
 shot 10-musique
-if grep -q "Titre CI" "$OUT/u.xml" && grep -q "Artiste CI" "$OUT/u.xml"; then
+if grep -q "TitreCI" "$OUT/u.xml" && grep -q "ArtisteCI" "$OUT/u.xml"; then
   note "Musique : le titre et l'artiste annoncés par un lecteur s'affichent sur la carte."
 else
-  note "Musique : le titre annoncé n'apparaît pas sur la carte. Textes vus : $(grep -o 'text="[^"]\+"' "$OUT/u.xml" | head -12 | tr '\n' ' ')"
+  note "Musique : le titre annoncé n'apparaît pas sur la carte (diffusion : $(tr '\n' ' ' < "$OUT/broadcast.txt" | head -c 160)). Textes vus : $(grep -o 'text="[^"]\+"' "$OUT/u.xml" | head -12 | tr '\n' ' ')"
 fi
 # Les boutons envoient les touches multimédia : sans lecteur actif, rien ne doit planter.
 adb shell input keyevent KEYCODE_MEDIA_PLAY_PAUSE

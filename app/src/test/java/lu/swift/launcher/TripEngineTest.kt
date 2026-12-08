@@ -28,7 +28,7 @@ private class MemSink : TripSink {
 private class Sim(val engine: TripEngine, val reportSpeed: Boolean = true) {
     var t = 1_700_000_000_000L
     var lat = 49.61
-    val lon = 6.13
+    var lon = 6.13
     var alt = 300.0
 
     private fun fix(mps: Double, noiseM: Double = 0.0) {
@@ -227,5 +227,31 @@ class TripEngineTest {
         sim.stand(6 * 60)
         val total = sink.closed.sumOf { it.meters }
         assertTrue("distance $total", total < 3_000.0)
+    }
+
+    @Test
+    fun aJumpOfTheGpsAddsNoDistance() {
+        val sink = MemSink()
+        val e = engine(sink)
+        val sim = Sim(e)
+        sim.drive(15.0, 60)
+        // La position saute à plusieurs milliers de kilomètres, tout en annonçant 15 m/s.
+        sim.lon += 100.0
+        sim.drive(15.0, 60)
+        sim.stand(6 * 60)
+        val total = sink.closed.sumOf { it.meters }
+        assertTrue("distance $total", total < 2_500.0)
+    }
+
+    @Test
+    fun theFirstFixFarFromTheLastKnownOneDoesNotStartAFakeTrip() {
+        val sink = MemSink()
+        val e = engine(sink)
+        val sim = Sim(e)
+        sim.stand(3)
+        sim.lon += 100.0
+        sim.stand(600)
+        assertNull(e.live)
+        assertTrue(sink.saved.isEmpty())
     }
 }
