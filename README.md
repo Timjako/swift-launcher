@@ -83,3 +83,6 @@ Un appui dans le bas de la carte ouvre toujours le réglage de l'éclairage.
 Le rendu ne dessine que quand la voiture bouge, pour ne pas charger la puce de l'autoradio.
 Si la 3D ne peut pas démarrer (pas d'OpenGL ES 3, ou deux démarrages de suite sans une seule image), le dessin d'origine reste à l'écran, jusqu'à la version suivante.
 L'éclairage de studio (`studio_ibl.ktx`) est fabriqué avec l'outil cmgen de Filament à partir d'une image HDR synthétique.
+La lumière principale suit la caméra, pour que le côté visible soit toujours éclairé.
+Le post-traitement de Filament (FXAA, étalonnage, passe finale du mode translucide, MSAA) est coupé : leurs shaders ne compilent pas sur certains pilotes, et Filament arrête alors l'appli net. Le fond transparent vient de la surface et d'un effacement à alpha 0. Il n'y a donc pas d'anti-crénelage.
+Sur l'émulateur du CI (rendu logiciel), la première image met plusieurs minutes à sortir, le temps de compiler les shaders ; le dessin d'origine reste visible jusque-là.

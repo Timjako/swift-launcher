@@ -153,21 +153,22 @@ if page_is_apps; then adb shell input tap "$TX" "$TY"; sleep 3; fi
 shot 06-voiture-3d-0
 # La 3D démarre après l'affichage de l'accueil, en plusieurs étapes ; le rendu logiciel de l'émulateur est très lent
 # (une trentaine de secondes avant la première image) : on attend que l'appli dise que la voiture est à l'écran.
+car3d_log() { adb logcat -d 2>/dev/null | grep -a "Car3D"; }
 SHOWN=0
-for _ in $(seq 1 170); do
-  if adb logcat -d -s Car3D:I | grep -q "voiture affichée"; then SHOWN=1; break; fi
-  if adb logcat -d -s Car3D:E | grep -q "n'apparaît pas"; then break; fi
+for _ in $(seq 1 300); do
+  if car3d_log | grep -q "voiture affichée"; then SHOWN=1; break; fi
+  if car3d_log | grep -q "n'apparaît pas"; then break; fi
   sleep 3
 done
 sleep 4
 shot 06-voiture-3d-a
 if [ "$SHOWN" = 1 ]; then
-  note "Voiture 3D : la voiture est à l'écran ($(adb logcat -d -s Car3D:I | grep -o 'voiture affichée.*' | tail -1))."
+  note "Voiture 3D : la voiture est à l'écran ($(car3d_log | grep -ao 'voiture affichée.*' | tail -1))."
 else
   note "Voiture 3D : la voiture n'est pas apparue à l'écran dans le temps imparti."
 fi
-adb logcat -d -s Car3D:I Car3D:E > "$OUT/car3d-log.txt" 2>&1
-note "Voiture 3D, journal : $(grep -o 'Car3D.*' "$OUT/car3d-log.txt" | head -14 | tr '\n' ' ' | head -c 900)"
+car3d_log > "$OUT/car3d-log.txt" 2>&1
+note "Voiture 3D, journal : $(grep -ao 'Car3D.*' "$OUT/car3d-log.txt" | grep -av 'image [0-9]' | head -8 | tr '\n' ' ' | head -c 900)"
 if grep -q " E Car3D" "$OUT/car3d-log.txt"; then
   note "Voiture 3D : la 3D n'a pas pu démarrer, le dessin reste."
 else
