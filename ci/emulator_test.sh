@@ -146,13 +146,18 @@ page_is_apps() {
   adb pull /sdcard/p.xml "$OUT/p.xml" >/dev/null 2>&1
   grep -q 'text="Mise à jour"' "$OUT/p.xml" 2>/dev/null
 }
-adb shell input keyevent KEYCODE_HOME; sleep 3
+# Retour à l'accueil par l'intention « accueil » (la touche Accueil ouvrirait le choix du lanceur sur l'émulateur).
+adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$PKG/.MainActivity" >/dev/null
+sleep 4
 if page_is_apps; then adb shell input tap "$TX" "$TY"; sleep 3; fi
-sleep 10
+shot 06-voiture-3d-0
+# La 3D démarre après l'affichage de l'accueil, en plusieurs étapes ; le rendu logiciel de l'émulateur est lent.
+sleep 20
 shot 06-voiture-3d-a
-adb logcat -d -s Car3D:E > "$OUT/car3d-log.txt" 2>&1
-if grep -q "Car3D" "$OUT/car3d-log.txt"; then
-  note "Voiture 3D : la 3D n'a pas pu démarrer, le dessin reste. $(head -c 300 "$OUT/car3d-log.txt" | tr '\n' ' ')"
+adb logcat -d -s Car3D:I Car3D:E > "$OUT/car3d-log.txt" 2>&1
+note "Voiture 3D, journal : $(grep -o 'Car3D.*' "$OUT/car3d-log.txt" | head -8 | tr '\n' ' ' | head -c 600)"
+if grep -q " E Car3D" "$OUT/car3d-log.txt"; then
+  note "Voiture 3D : la 3D n'a pas pu démarrer, le dessin reste."
 else
   note "Voiture 3D : aucun message d'erreur du moteur 3D."
 fi

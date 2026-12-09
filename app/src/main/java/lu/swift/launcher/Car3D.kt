@@ -2,6 +2,8 @@ package lu.swift.launcher
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
@@ -105,77 +107,137 @@ class Car3D(private val ctx: Context) {
         0L
     }
 
-    /** Crée le moteur 3D, charge la voiture et l'éclairage. Renvoie faux si ce n'est pas possible. */
-    private fun ensure(): Boolean {
-        if (engine != null) return true
-        if (failed) return false
+    private val main = Handler(Looper.getMainLooper())
+    private var stage = 0                // 0 : rien, 1 à 3 : démarrage en cours, 4 : prêt
+    private var wanted: TextureView? = null
+    @Volatile private var glbBytes: ByteArray? = null
+    private var t0 = 0L
+
+    /**
+     * Démarre la 3D en plusieurs petites étapes, après le premier affichage de l'écran : le moteur et le
+     * chargement de la voiture ne doivent jamais retarder l'accueil. Chaque étape laisse l'écran respirer.
+     */
+    private fun startInit() {
         // Deux démarrages de la 3D de suite sans une seule image (plantage natif) : on s'arrête pour cette version.
         val v = version()
         val tries = if (sp.getLong("v", -1L) == v) sp.getInt("tries", 0) else 0
         if (tries >= 2) {
             failed = true
-            return false
+            return
         }
         sp.edit().putLong("v", v).putInt("tries", tries + 1).commit()
-        return try {
-            Utils.init()
-            val e = Engine.create()
-            engine = e
-            renderer = e.createRenderer()
-            val clearing = Renderer.ClearOptions()
-            clearing.clear = true
-            clearing.clearColor = floatArrayOf(0f, 0f, 0f, 0f)
-            renderer.setClearOptions(clearing)
-            scene = e.createScene()
-            camera = e.createCamera(e.entityManager.create())
-            camera.setExposure(16f, 1f / 125f, 100f)
-            view = e.createView()
-            view.setScene(scene)
-            view.setCamera(camera)
-            view.setBlendMode(View.BlendMode.TRANSLUCENT)
+        stage = 1
+        main.postDelayed({ step { stepEngine() } }, START_DELAY_MS)
+    }
 
-            // Soleil de studio, sans ombres portées (le sol est dessiné par l'écran, pas par la 3D).
-            sun = EntityManager.get().create()
-            LightManager.Builder(LightManager.Type.SUN)
-                .color(1.0f, 0.97f, 0.92f)
-                .intensity(SUN_LUX)
-                .direction(-0.35f, -0.85f, -0.4f)
-                .castShadows(false)
-                .build(e, sun)
-            scene.addEntity(sun)
-
-            // Reflets : éclairage de studio préparé à l'avance.
-            val ktx = ctx.assets.open("studio_ibl.ktx").use { it.readBytes() }
-            val bundle = KTX1Loader.createIndirectLight(e, ByteBuffer.wrap(ktx))
-            bundle.indirectLight?.let {
-                it.setIntensity(IBL_LUX)
-                scene.setIndirectLight(it)
-            }
-            iblLight = bundle.indirectLight
-            iblCube = bundle.cubemap
-
-            provider = UbershaderProvider(e)
-            loader = AssetLoader(e, provider, EntityManager.get())
-            resources = ResourceLoader(e, true)
-            val glb = ctx.assets.open("swift_sport.glb").use { it.readBytes() }
-            val a = loader.createAsset(ByteBuffer.wrap(glb)) ?: error("modèle illisible")
-            resources.asyncBeginLoad(a)
-            a.releaseSourceData()
-            asset = a
-            true
+    private fun step(block: () -> Unit) {
+        if (failed) return
+        try {
+            block()
         } catch (t: Throwable) {
             Log.e("Car3D", "3D indisponible", t)
             failed = true
-            false
         }
+    }
+
+    private fun lap(what: String) {
+        val now = SystemClock.uptimeMillis()
+        Log.i("Car3D", "$what : ${now - t0} ms")
+        t0 = now
+    }
+
+    private fun stepEngine() {
+        t0 = SystemClock.uptimeMillis()
+        // Le fichier de la voiture se lit pendant que le moteur démarre.
+        Thread {
+            try {
+                glbBytes = ctx.assets.open("swift_sport.glb").use { it.readBytes() }
+            } catch (t: Throwable) {
+                Log.e("Car3D", "lecture du modèle", t)
+            }
+        }.start()
+        Utils.init()
+        val e = Engine.create()
+        engine = e
+        renderer = e.createRenderer()
+        val clearing = Renderer.ClearOptions()
+        clearing.clear = true
+        clearing.clearColor = floatArrayOf(0f, 0f, 0f, 0f)
+        renderer.setClearOptions(clearing)
+        scene = e.createScene()
+        camera = e.createCamera(e.entityManager.create())
+        camera.setExposure(16f, 1f / 125f, 100f)
+        view = e.createView()
+        view.setScene(scene)
+        view.setCamera(camera)
+        view.setBlendMode(View.BlendMode.TRANSLUCENT)
+
+        // Soleil de studio, sans ombres portées (le sol est dessiné par l'écran, pas par la 3D).
+        sun = EntityManager.get().create()
+        LightManager.Builder(LightManager.Type.SUN)
+            .color(1.0f, 0.97f, 0.92f)
+            .intensity(SUN_LUX)
+            .direction(-0.35f, -0.85f, -0.4f)
+            .castShadows(false)
+            .build(e, sun)
+        scene.addEntity(sun)
+        stage = 2
+        lap("moteur 3D")
+        main.postDelayed({ step { stepLight() } }, STEP_GAP_MS)
+    }
+
+    private fun stepLight() {
+        val e = engine ?: return
+        // Reflets : éclairage de studio préparé à l'avance.
+        val ktx = ctx.assets.open("studio_ibl.ktx").use { it.readBytes() }
+        val bundle = KTX1Loader.createIndirectLight(e, ByteBuffer.wrap(ktx))
+        bundle.indirectLight?.let {
+            it.setIntensity(IBL_LUX)
+            scene.setIndirectLight(it)
+        }
+        iblLight = bundle.indirectLight
+        iblCube = bundle.cubemap
+        stage = 3
+        lap("éclairage")
+        main.postDelayed({ step { stepModel() } }, STEP_GAP_MS)
+    }
+
+    private fun stepModel() {
+        val e = engine ?: return
+        val glb = glbBytes
+        if (glb == null) {
+            // Le fichier n'est pas encore lu : on repasse dans un instant.
+            main.postDelayed({ step { stepModel() } }, STEP_GAP_MS)
+            return
+        }
+        provider = UbershaderProvider(e)
+        loader = AssetLoader(e, provider, EntityManager.get())
+        resources = ResourceLoader(e, true)
+        val a = loader.createAsset(ByteBuffer.wrap(glb)) ?: error("modèle illisible")
+        resources.asyncBeginLoad(a)
+        a.releaseSourceData()
+        asset = a
+        glbBytes = null
+        stage = 4
+        lap("modèle")
+        wanted?.let { bind(it) }
     }
 
     // ------------------------------------------------------------------ écran
 
     fun attach(tv: TextureView) {
-        if (!ensure()) return
-        detachCurrent()
+        wanted = tv
+        when {
+            failed -> {}
+            stage == 0 -> startInit()
+            stage >= 4 -> bind(tv)
+        }
+    }
+
+    /** Branche la voiture sur l'écran : crée la surface de dessin. Seulement quand le moteur est prêt. */
+    private fun bind(tv: TextureView) {
         val e = engine ?: return
+        detachCurrent()
         val ui = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
         ui.setOpaque(false)
         ui.setRenderCallback(object : UiHelper.RendererCallback {
@@ -207,6 +269,7 @@ class Car3D(private val ctx: Context) {
     }
 
     fun detach(tv: TextureView) {
+        if (wanted === tv) wanted = null
         if (texture === tv) detachCurrent()
     }
 
@@ -221,8 +284,15 @@ class Car3D(private val ctx: Context) {
 
     /** Libère tout (fermeture de l'appli). */
     fun destroy() {
+        main.removeCallbacksAndMessages(null)
         detachCurrent()
         val e = engine ?: return
+        if (stage < 4) {
+            // Démarrage inachevé : on ne démonte que ce qui existe.
+            try { e.destroy() } catch (_: Throwable) {}
+            engine = null
+            return
+        }
         try {
             asset?.let {
                 scene.removeEntities(it.entities)
@@ -289,7 +359,7 @@ class Car3D(private val ctx: Context) {
 
     private fun wake(extraFrames: Int) {
         if (extraFrames > warm) warm = extraFrames
-        if (scheduled || engine == null || swapChain == null && helper == null) return
+        if (scheduled || stage < 4 || (swapChain == null && helper == null)) return
         scheduled = true
         Choreographer.getInstance().postFrameCallback(frameCallback)
     }
@@ -393,6 +463,8 @@ class Car3D(private val ctx: Context) {
         const val IBL_LUX = 30_000f
         const val WARM_FRAMES = 40
         const val SURFACE_WAIT_FRAMES = 180
+        const val START_DELAY_MS = 1500L   // après le premier affichage de l'accueil
+        const val STEP_GAP_MS = 60L
     }
 }
 
