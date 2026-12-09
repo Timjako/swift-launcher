@@ -424,6 +424,9 @@ class Car3D(private val ctx: Context) {
         if (renderer.beginFrame(chain, frameTimeNanos)) {
             renderer.render(view)
             framesDrawn++
+            if (framesDrawn == 1 || framesDrawn == 5 || framesDrawn % 25 == 0) {
+                Log.i("Car3D", "image $framesDrawn, ${SystemClock.uptimeMillis() - attachedAt} ms après le branchement")
+            }
             // Tant que la voiture n'a pas vraiment été vue à l'écran, on lit quelques pixels au centre.
             if (!shown && !probing && !loading && framesDrawn >= 3 && viewW > 0) probe()
             renderer.endFrame()
