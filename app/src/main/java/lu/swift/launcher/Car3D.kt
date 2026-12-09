@@ -175,18 +175,15 @@ class Car3D(private val ctx: Context) {
         view = e.createView()
         view.setScene(scene)
         view.setCamera(camera)
-        view.setBlendMode(View.BlendMode.TRANSLUCENT)
-        // Aucun post-traitement (FXAA, blit, étalonnage) : leurs shaders ne compilent pas sur tous les pilotes
-        // et Filament s'arrête net. Cela coûte aussi moins cher au GPU de l'autoradio.
+        // Fond transparent grâce à la surface (UiHelper) et au clear alpha 0, pas grâce à BlendMode.TRANSLUCENT :
+        // ce mode, comme le MSAA, ajoute une passe finale (shader « blitLow ») qui ne compile pas sur
+        // tous les pilotes, et Filament s'arrête alors net. Même raison pour couper tout le post-traitement
+        // (FXAA, étalonnage) ; cela coûte aussi moins cher au GPU de l'autoradio.
+        view.setBlendMode(View.BlendMode.OPAQUE)
         view.setPostProcessingEnabled(false)
         view.setAntiAliasing(View.AntiAliasing.NONE)
         view.setDithering(View.Dithering.NONE)
-        view.setMultiSampleAntiAliasingOptions(
-            View.MultiSampleAntiAliasingOptions().apply {
-                enabled = true
-                sampleCount = 4
-            },
-        )
+        view.setMultiSampleAntiAliasingOptions(View.MultiSampleAntiAliasingOptions())
 
         // Soleil de studio, sans ombres portées (le sol est dessiné par l'écran, pas par la 3D).
         sun = EntityManager.get().create()
