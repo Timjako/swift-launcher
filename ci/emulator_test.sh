@@ -154,7 +154,7 @@ shot 06-voiture-3d-0
 # La 3D démarre après l'affichage de l'accueil, en plusieurs étapes ; le rendu logiciel de l'émulateur est très lent
 # (une trentaine de secondes avant la première image) : on attend que l'appli dise que la voiture est à l'écran.
 SHOWN=0
-for _ in $(seq 1 110); do
+for _ in $(seq 1 170); do
   if adb logcat -d -s Car3D:I | grep -q "voiture affichée"; then SHOWN=1; break; fi
   if adb logcat -d -s Car3D:E | grep -q "n'apparaît pas"; then break; fi
   sleep 3
@@ -186,7 +186,8 @@ if cmp -s "$OUT/06-voiture-3d-a.png" "$OUT/06-voiture-3d-b.png"; then
 else
   note "Voiture 3D : l'image a changé après le glissement."
 fi
-adb shell input swipe 220 480 480 200 700; sleep 3
+adb shell input swipe 220 480 480 200 700; sleep 12
+shot 06-voiture-3d-c
 if page_is_apps; then
   note "Voiture 3D : ÉCHEC, un glissement en diagonale sur la voiture a changé de page."
   adb shell input tap "$TX" "$TY"; sleep 3

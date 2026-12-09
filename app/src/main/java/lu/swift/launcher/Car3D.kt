@@ -96,6 +96,7 @@ class Car3D(private val ctx: Context) {
     private var framesDrawn = 0
     private var probing = false
     private var probeMisses = 0
+    private var dist = 11.0
     private var viewW = 0
     private var viewH = 0
     private var attachedAt = 0L
@@ -171,7 +172,7 @@ class Car3D(private val ctx: Context) {
         renderer.setClearOptions(clearing)
         scene = e.createScene()
         camera = e.createCamera(e.entityManager.create())
-        camera.setExposure(16f, 1f / 125f, 100f)
+        camera.setExposure(16f, 1f / 125f, 250f)
         view = e.createView()
         view.setScene(scene)
         view.setCamera(camera)
@@ -273,7 +274,12 @@ class Car3D(private val ctx: Context) {
                 viewW = width
                 viewH = height
                 view.setViewport(Viewport(0, 0, width, height))
-                camera.setLensProjection(FOCAL, width.toDouble() / height, NEAR, FAR)
+                val aspect = width.toDouble() / height
+                camera.setLensProjection(FOCAL, aspect, NEAR, FAR)
+                // La voiture doit tenir en entier sous tous les angles : on recule jusqu'à ce que sa sphère englobante
+                // (rayon vu de dessus) entre dans la largeur, et sa hauteur dans la hauteur de la vue.
+                val tanV = 12.0 / FOCAL
+                dist = maxOf(RADIUS_PLAN / (tanV * aspect), RADIUS_HAUT / tanV) * FIT_MARGIN
                 wake(WARM_FRAMES)
             }
         })
@@ -484,12 +490,27 @@ class Car3D(private val ctx: Context) {
         val y = Math.toRadians(yaw.toDouble())
         val p = Math.toRadians(pitch.toDouble())
         camera.lookAt(
-            TARGET_X + DIST * sin(y) * cos(p),
-            TARGET_Y + DIST * sin(p),
-            TARGET_Z + DIST * cos(y) * cos(p),
+            TARGET_X + dist * sin(y) * cos(p),
+            TARGET_Y + dist * sin(p),
+            TARGET_Z + dist * cos(y) * cos(p),
             TARGET_X, TARGET_Y, TARGET_Z,
             0.0, 1.0, 0.0,
         )
+        // Lumière principale : au-dessus et à gauche de l'œil, elle suit la caméra.
+        val ex = sin(y) * cos(p)
+        val ey = sin(p)
+        val ez = cos(y) * cos(p)
+        val rx = cos(y)
+        val rz = -sin(y)
+        val lx = 0.55 * ex - 0.5 * rx
+        val ly = 0.55 * ey + 0.9
+        val lz = 0.55 * ez - 0.5 * rz
+        val n = Math.sqrt(lx * lx + ly * ly + lz * lz)
+        val lights = engine?.lightManager ?: return
+        val li = lights.getInstance(sun)
+        if (li != 0) {
+            lights.setDirection(li, (-lx / n).toFloat(), (-ly / n).toFloat(), (-lz / n).toFloat())
+        }
     }
 
     companion object {
@@ -507,13 +528,15 @@ class Car3D(private val ctx: Context) {
         const val TARGET_X = 0.0
         const val TARGET_Y = 0.78
         const val TARGET_Z = 0.13
-        const val DIST = 5.2
+        const val RADIUS_PLAN = 2.15       // rayon de la voiture vue de dessus (m)
+        const val RADIUS_HAUT = 1.45       // demi-hauteur utile à l'écran (m)
+        const val FIT_MARGIN = 1.06
         const val FOCAL = 55.0
         const val NEAR = 0.2
         const val FAR = 60.0
 
-        const val SUN_LUX = 70_000f
-        const val IBL_LUX = 30_000f
+        const val SUN_LUX = 55_000f
+        const val IBL_LUX = 40_000f
         const val WARM_FRAMES = 40
         const val SURFACE_WAIT_FRAMES = 180
         const val START_DELAY_MS = 1500L   // après le premier affichage de l'accueil

@@ -838,9 +838,7 @@ private fun CarCard(
             Box(Modifier.fillMaxWidth().aspectRatio(460f / 196f)) {
                 // Ombre et éclairage sous la voiture ; le dessin de la carrosserie s'efface quand la 3D est là.
                 CarView(pal, glowOn, glowColor, glowLevel, Modifier.fillMaxSize(), showCar = fade < 1f)
-                if (car != null) {
-                    Car3DView(car, Modifier.fillMaxSize())
-                } else {
+                if (car == null) {
                     // Zone sous la voiture : un appui ouvre le réglage de l'éclairage.
                     Box(
                         Modifier
@@ -855,6 +853,12 @@ private fun CarCard(
             }
         }
         if (car != null) {
+            // La 3D occupe toute la carte (la voiture doit tenir sous tous les angles) ; elle suit le décalage
+            // du dessin quand le panneau d'éclairage s'ouvre.
+            Car3DView(
+                car,
+                Modifier.fillMaxSize().graphicsLayer { translationY = -pad.toPx() / 2f },
+            )
             // Toute la carte est une zone de rotation : le doigt fait tourner la voiture et ne change jamais
             // de page. Un appui dans le bas de la carte (sous la voiture) ouvre le réglage de l'éclairage.
             Box(
