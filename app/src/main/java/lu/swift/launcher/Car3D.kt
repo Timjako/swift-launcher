@@ -94,6 +94,11 @@ class Car3D(private val ctx: Context) {
     private var warm = 0                 // images encore à dessiner sans que rien ne bouge
     private var scheduled = false
     private var framesDrawn = 0
+    private var probing = false
+    private var probeMisses = 0
+    private var viewW = 0
+    private var viewH = 0
+    private var attachedAt = 0L
     private val ready = IntArray(128)
 
     private val frameCallback = Choreographer.FrameCallback { t -> frame(t) }
@@ -171,6 +176,9 @@ class Car3D(private val ctx: Context) {
         view.setScene(scene)
         view.setCamera(camera)
         view.setBlendMode(View.BlendMode.TRANSLUCENT)
+        // Pas de FXAA ni de tramage : un shader qui ne compile pas sur un pilote fait s'arrêter Filament net.
+        view.setAntiAliasing(View.AntiAliasing.NONE)
+        view.setDithering(View.Dithering.NONE)
 
         // Soleil de studio, sans ombres portées (le sol est dessiné par l'écran, pas par la 3D).
         sun = EntityManager.get().create()
@@ -257,6 +265,8 @@ class Car3D(private val ctx: Context) {
 
             override fun onResized(width: Int, height: Int) {
                 if (width <= 0 || height <= 0) return
+                viewW = width
+                viewH = height
                 view.setViewport(Viewport(0, 0, width, height))
                 camera.setLensProjection(FOCAL, width.toDouble() / height, NEAR, FAR)
                 wake(WARM_FRAMES)
@@ -265,6 +275,8 @@ class Car3D(private val ctx: Context) {
         ui.attachTo(tv)
         helper = ui
         texture = tv
+        attachedAt = SystemClock.uptimeMillis()
+        framesDrawn = 0
         wake(SURFACE_WAIT_FRAMES)
     }
 
@@ -279,7 +291,7 @@ class Car3D(private val ctx: Context) {
         helper?.detach()
         helper = null
         texture = null
-        shown = false
+        probing = false
     }
 
     /** Libère tout (fermeture de l'appli). */
@@ -406,14 +418,10 @@ class Car3D(private val ctx: Context) {
         aim()
         if (renderer.beginFrame(chain, frameTimeNanos)) {
             renderer.render(view)
-            renderer.endFrame()
             framesDrawn++
-            // Quelques images d'avance avant d'afficher : les textures et les shaders mettent un instant.
-            if (!shown && framesDrawn >= 6 && !loading) {
-                shown = true
-                // Une image est sortie : le démarrage de la 3D a réussi.
-                sp.edit().putInt("tries", 0).apply()
-            }
+            // Tant que la voiture n'a pas vraiment été vue à l'écran, on lit quelques pixels au centre.
+            if (!shown && !probing && !loading && framesDrawn >= 3 && viewW > 0) probe()
+            renderer.endFrame()
         }
 
         if (warm > 0) warm--
@@ -423,6 +431,43 @@ class Car3D(private val ctx: Context) {
         } else {
             lastFrameNanos = 0L
         }
+    }
+
+    /** Lit un carré de pixels au centre de l'image : la voiture est là si l'un d'eux n'est pas transparent. */
+    private fun probe() {
+        probing = true
+        val side = 24
+        val buf = ByteBuffer.allocateDirect(side * side * 4)
+        val done = Runnable {
+            probing = false
+            var seen = false
+            for (i in 0 until side * side * 4) {
+                if (buf.get(i).toInt() != 0) {
+                    seen = true
+                    break
+                }
+            }
+            if (helper != null) {
+                if (seen) {
+                    shown = true
+                    // Une vraie image est sortie : le démarrage de la 3D a réussi.
+                    sp.edit().putInt("tries", 0).apply()
+                    Log.i("Car3D", "voiture affichée ${SystemClock.uptimeMillis() - attachedAt} ms après le branchement")
+                } else {
+                    probeMisses++
+                    if (probeMisses > MAX_PROBES) {
+                        Log.e("Car3D", "la voiture n'apparaît pas à l'écran, le dessin reste")
+                        failed = true
+                    } else {
+                        wake(WARM_FRAMES)
+                    }
+                }
+            }
+        }
+        val desc = Texture.PixelBufferDescriptor(
+            buf, Texture.Format.RGBA, Texture.Type.UBYTE, 1, 0, 0, 0, main, done,
+        )
+        renderer.readPixels(maxOf(0, viewW / 2 - side / 2), maxOf(0, viewH / 2 - side / 2), side, side, desc)
     }
 
     private fun aim() {
@@ -465,6 +510,7 @@ class Car3D(private val ctx: Context) {
         const val SURFACE_WAIT_FRAMES = 180
         const val START_DELAY_MS = 1500L   // après le premier affichage de l'accueil
         const val STEP_GAP_MS = 60L
+        const val MAX_PROBES = 400
     }
 }
 
