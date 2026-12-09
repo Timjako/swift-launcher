@@ -151,9 +151,21 @@ adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME
 sleep 4
 if page_is_apps; then adb shell input tap "$TX" "$TY"; sleep 3; fi
 shot 06-voiture-3d-0
-# La 3D démarre après l'affichage de l'accueil, en plusieurs étapes ; le rendu logiciel de l'émulateur est lent.
-sleep 20
+# La 3D démarre après l'affichage de l'accueil, en plusieurs étapes ; le rendu logiciel de l'émulateur est très lent
+# (une trentaine de secondes avant la première image) : on attend que l'appli dise que la voiture est à l'écran.
+SHOWN=0
+for _ in $(seq 1 60); do
+  if adb logcat -d -s Car3D:I | grep -q "voiture affichée"; then SHOWN=1; break; fi
+  if adb logcat -d -s Car3D:E | grep -q "n'apparaît pas"; then break; fi
+  sleep 3
+done
+sleep 4
 shot 06-voiture-3d-a
+if [ "$SHOWN" = 1 ]; then
+  note "Voiture 3D : la voiture est à l'écran ($(adb logcat -d -s Car3D:I | grep -o 'voiture affichée.*' | tail -1))."
+else
+  note "Voiture 3D : la voiture n'est pas apparue à l'écran dans le temps imparti."
+fi
 adb logcat -d -s Car3D:I Car3D:E > "$OUT/car3d-log.txt" 2>&1
 note "Voiture 3D, journal : $(grep -o 'Car3D.*' "$OUT/car3d-log.txt" | head -8 | tr '\n' ' ' | head -c 600)"
 if grep -q " E Car3D" "$OUT/car3d-log.txt"; then
@@ -161,7 +173,7 @@ if grep -q " E Car3D" "$OUT/car3d-log.txt"; then
 else
   note "Voiture 3D : aucun message d'erreur du moteur 3D."
 fi
-adb shell input swipe 220 250 480 250 700; sleep 4
+adb shell input swipe 220 250 480 250 700; sleep 12
 shot 06-voiture-3d-b
 if page_is_apps; then
   note "Voiture 3D : ÉCHEC, un glissement sur la voiture a changé de page."
