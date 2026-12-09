@@ -155,7 +155,7 @@ shot 06-voiture-3d-0
 # (une trentaine de secondes avant la première image) : on attend que l'appli dise que la voiture est à l'écran.
 car3d_log() { adb logcat -d 2>/dev/null | grep -a "Car3D"; }
 SHOWN=0
-for _ in $(seq 1 300); do
+for _ in $(seq 1 40); do
   if car3d_log | grep -q "voiture affichée"; then SHOWN=1; break; fi
   if car3d_log | grep -q "n'apparaît pas"; then break; fi
   sleep 3

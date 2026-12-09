@@ -77,7 +77,7 @@ L'ancienne version, avec accès aux notifications, est dans l'historique git (co
 
 ## Voiture en 3D
 
-Le modèle de la Swift Sport (`app/src/main/assets/swift_sport.glb`, 166 000 triangles, intérieur compris) est affiché avec Filament dans la carte de la voiture.
+Le modèle de la Swift Sport (`app/src/main/assets/swift_sport.glb`, 710 000 triangles, intérieur compris) est affiché avec Filament dans la carte de la voiture.
 Toute la carte est une zone de rotation : un glissement à un doigt fait tourner la voiture (cap et hauteur), avec un peu d'élan, et ne change jamais de page.
 Un appui dans le bas de la carte ouvre toujours le réglage de l'éclairage.
 Le rendu ne dessine que quand la voiture bouge, pour ne pas charger la puce de l'autoradio.
