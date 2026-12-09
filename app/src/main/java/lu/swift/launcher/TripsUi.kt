@@ -207,7 +207,7 @@ private fun SummaryPanel(
             StatTile(Modifier.weight(1f), pal, ROUTE, "Distance totale", fmtDist(t.meters, miles))
         }
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            CarView(pal, false, Color.White, 0, Modifier.fillMaxWidth().aspectRatio(460f / 196f))
+            CarView(pal, Modifier.fillMaxWidth().aspectRatio(460f / 196f))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             MiniStat(pal, ARROW_DOWN, "${t.down} m", "Dénivelé −")
