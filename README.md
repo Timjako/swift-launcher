@@ -84,7 +84,7 @@ Les gestes sont les mêmes dans la carte et en page entière, et ne changent jam
 - deux doigts qui se pincent ou s'écartent : zoom.
 
 Un appui sur la voiture l'ouvre en page entière (bouton rond en haut à gauche, ou Retour, pour la fermer).
-Un appui sur une portière l'ouvre ou la ferme. Quand une portière est ouverte, un appui sur son siège place la caméra à la première personne, assis côté conducteur ou côté passager : un doigt tourne la tête à gauche ou à droite, deux doigts la lèvent ou la baissent, le pincement change le champ de vision. Retour fait sortir du siège, puis fermer la page.
+Un appui sur une portière l'ouvre ou la ferme. Quand une portière est ouverte, un appui sur son siège place la caméra à la première personne, assis côté conducteur ou côté passager : un seul doigt dirige la tête dans tous les sens, le pincement change le champ de vision. Retour fait sortir du siège, puis fermer la page.
 Les appuis sont calculés sur le modèle (`CarRig.kt`, testé en JVM) : rayon depuis le doigt contre des boîtes autour des portières et des sièges.
 Le rendu ne dessine que quand la voiture bouge, pour ne pas charger la puce de l'autoradio.
 Si la 3D ne peut pas démarrer (pas d'OpenGL ES 3, ou deux démarrages de suite sans une seule image), le dessin d'origine reste à l'écran, jusqu'à la version suivante.

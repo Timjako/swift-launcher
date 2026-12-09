@@ -11,9 +11,10 @@ import kotlin.math.hypot
 
 /**
  * Les gestes sur la voiture :
- * - un doigt qui glisse : la voiture tourne (jamais de changement de hauteur) ;
+ * - un doigt qui glisse : la voiture tourne (jamais de changement de hauteur) ; assis dans la voiture,
+ *   le doigt dirige la tête dans tous les sens ;
  * - deux doigts qui glissent vers le haut ou le bas : la caméra monte ou descend (jamais de rotation) ;
- * - deux doigts qui s'écartent ou se rapprochent : zoom ;
+ * - deux doigts qui s'écartent ou se rapprochent : zoom (assis : champ de vision) ;
  * - un appui bref, sans glisser : [onTap] avec la position du doigt.
  *
  * Tous les mouvements sont consommés : le doigt posé sur la voiture ne change jamais la page de l'accueil.
@@ -55,7 +56,7 @@ fun Modifier.carTouch(car: Car3D, onTap: (Offset) -> Unit): Modifier = pointerIn
                 val delta = c.positionChange()
                 travelled += hypot(delta.x, delta.y)
                 if (!turning && travelled > slop) turning = true
-                if (turning) car.turn(delta.x)
+                if (turning) car.turn(delta.x, delta.y)
             }
             prevCount = pressed.size
             event.changes.forEach {

@@ -386,26 +386,31 @@ class Car3D(private val ctx: Context) {
     }
 
     /**
-     * Un doigt glisse de [dx] pixels : la voiture tourne, sans jamais changer la hauteur de la caméra.
-     * Assis, la tête tourne sur place, dans le même sens que le doigt (la scène suit le doigt).
+     * Un doigt glisse de [dx] et [dy] pixels.
+     * Dehors : la voiture tourne ([dx] seul), la hauteur de la caméra ne change jamais.
+     * Assis : la tête tourne sur place dans tous les sens, dans le même sens que le doigt (la scène suit le doigt).
      */
-    fun turn(dx: Float) {
+    fun turn(dx: Float, dy: Float) {
         val now = SystemClock.uptimeMillis()
         val dt = (now - lastMoveAt).coerceAtLeast(1L)
         lastMoveAt = now
-        val deg = if (seat == 0) -dx * DEG_PER_PX else dx * FP_DEG_PER_PX
-        if (seat == 0) yaw += deg else headYaw += deg
-        velocity = 0.6f * velocity + 0.4f * (deg / dt)
+        if (seat == 0) {
+            val deg = -dx * DEG_PER_PX
+            yaw += deg
+            velocity = 0.6f * velocity + 0.4f * (deg / dt)
+        } else {
+            val deg = dx * FP_DEG_PER_PX
+            headYaw += deg
+            headPitch = (headPitch + dy * FP_DEG_PER_PX).coerceIn(FP_MIN_PITCH, FP_MAX_PITCH)
+            velocity = 0.6f * velocity + 0.4f * (deg / dt)
+        }
         wake(0)
     }
 
-    /** Deux doigts glissent de [dy] pixels : la caméra monte ou descend, sans tourner. */
+    /** Deux doigts glissent de [dy] pixels : la caméra monte ou descend, sans tourner. Sans effet une fois assis. */
     fun tilt(dy: Float) {
-        if (seat == 0) {
-            pitch = (pitch + dy * TILT_DEG_PER_PX).coerceIn(MIN_PITCH, MAX_PITCH)
-        } else {
-            headPitch = (headPitch + dy * FP_DEG_PER_PX).coerceIn(FP_MIN_PITCH, FP_MAX_PITCH)
-        }
+        if (seat != 0) return
+        pitch = (pitch + dy * TILT_DEG_PER_PX).coerceIn(MIN_PITCH, MAX_PITCH)
         wake(0)
     }
 

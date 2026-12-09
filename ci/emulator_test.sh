@@ -243,6 +243,8 @@ if car_page; then
   if car_seated; then note "Voiture 3D : assis côté conducteur, le bouton devient « Sortir de la voiture »."; else note "Voiture 3D : le bouton « Sortir de la voiture » n'apparaît pas côté conducteur."; fi
   adb shell input swipe 300 300 600 300 700; sleep 5
   shot 15b-siege-conducteur-tete-tournee
+  adb shell input swipe 500 200 500 420 700; sleep 5
+  shot 15c-siege-conducteur-tete-levee
   alive || fail "plantage assis côté conducteur"
 
   adb shell input keyevent KEYCODE_BACK; sleep 5

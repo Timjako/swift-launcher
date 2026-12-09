@@ -28,7 +28,7 @@ private const val CAR_BACK = "M15 5l-7 7 7 7"
 /**
  * La voiture en page entière. Un doigt tourne, deux doigts montent ou descendent, le pincement zoome ;
  * un appui sur une portière l'ouvre ; portière ouverte, un appui sur le siège y assoit la caméra, qui tourne alors
- * sur place comme une tête. Le bouton en haut à gauche (et la touche Retour) sort du siège, puis ferme la page.
+ * sur place comme une tête, dirigée par un seul doigt dans tous les sens. Le bouton en haut à gauche (et la touche Retour) sort du siège, puis ferme la page.
  */
 @Composable
 fun CarPage(pal: Pal, car: Car3D, onClose: () -> Unit) {
