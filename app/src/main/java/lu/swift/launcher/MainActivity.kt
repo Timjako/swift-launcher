@@ -392,7 +392,7 @@ class MainActivity : ComponentActivity() {
     private fun openOldHome() {
         val old = oldHome()
         if (old != null) {
-            HomeGuard.pauseFor(this, 2 * 60 * 60_000L)
+            HomeGuard.holdForOldHome(this)
             startSafely(homeIntent(old))
         } else {
             Toast.makeText(this, "Ancien accueil introuvable", Toast.LENGTH_SHORT).show()

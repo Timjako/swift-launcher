@@ -345,14 +345,60 @@ else
   fi
   shot 09-bouton-accueil
 
-  # Rafale : l'autre accueil est relancé plusieurs fois de suite, Swift Launcher doit finir devant.
-  for _ in 1 2 3 4 5; do
+  # Rafale : l'autre accueil est relancé trente fois de suite en quinze secondes, Swift Launcher doit finir devant
+  # (aucune limite ni pause : l'ancienne garde soufflait après trop de relances).
+  for _ in $(seq 1 30); do
     adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$GOLD" >/dev/null
-    sleep 0.4
+    sleep 0.5
   done
   sleep 3
-  if top | grep -q "$PKG/"; then note "Bouton Accueil : après une rafale de relances de l'autre accueil, Swift Launcher est devant."
-  else note "Bouton Accueil : après une rafale, l'autre accueil est resté devant ($(top | head -1 | tr -s ' '))."; fi
+  if top | grep -q "$PKG/"; then note "Bouton Accueil : après trente relances de l'autre accueil en quinze secondes, Swift Launcher est devant."
+  else note "Bouton Accueil : après la rafale de trente relances, l'autre accueil est resté devant ($(top | head -1 | tr -s ' '))."; fi
+
+  # Ancien accueil : la seule exception. Ouvert exprès, il reste devant, sans minuteur, jusqu'au retour dans Swift Launcher ;
+  # ensuite la garde reprend aussitôt. (Informatif : seul un plantage fait échouer le test.)
+  adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$PKG/.MainActivity" >/dev/null
+  sleep 3
+  if ! page_is_apps; then adb shell input tap "$TX" "$TY"; sleep 3; fi
+  adb shell uiautomator dump /sdcard/o.xml >/dev/null 2>&1
+  adb pull /sdcard/o.xml "$OUT/o.xml" >/dev/null 2>&1
+  OLDXY=$(python3 - "$OUT/o.xml" <<'PY' 2>/dev/null
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8").read()
+for tag in re.findall(r"<node [^>]*>", xml):
+    a = dict(re.findall(r'([\w-]+)="([^"]*)"', tag))
+    if "Ancien accueil" in (a.get("text", "") + a.get("content-desc", "")):
+        m = re.search(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", a.get("bounds", ""))
+        if m:
+            l, t, r, b = map(int, m.groups())
+            print((l + r) // 2, (t + b) // 2)
+            break
+PY
+)
+  if [ -z "$OLDXY" ]; then
+    note "Ancien accueil : tuile non repérée, exception non testée."
+  else
+    read -r OX OY <<< "$OLDXY"
+    adb shell input tap "$OX" "$OY"; sleep 6
+    shot 09b-ancien-accueil
+    if top | grep -q "$PKG/"; then
+      note "Ancien accueil : Swift Launcher est resté devant après l'ouverture de l'ancien accueil (anormal)."
+    else
+      sleep 30
+      if top | grep -q "$PKG/"; then note "Ancien accueil : Swift Launcher a repris la place de l'ancien accueil ouvert exprès (anormal)."
+      else note "Ancien accueil : ouvert exprès, il reste devant (30 s plus tard, sans minuteur)."; fi
+    fi
+    # Retour dans Swift Launcher : la garde reprend tout de suite.
+    adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$PKG/.MainActivity" >/dev/null
+    sleep 4
+    adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$GOLD" >/dev/null
+    for _ in $(seq 1 40); do
+      top | grep -q "$PKG/" && break
+      sleep 0.2
+    done
+    if top | grep -q "$PKG/"; then note "Ancien accueil : après le retour dans Swift Launcher, la garde a repris."
+    else note "Ancien accueil : après le retour dans Swift Launcher, la garde n'a pas repris ($(top | head -1 | tr -s ' '))."; fi
+  fi
 
   # Arrêt brutal du processus : le système ou le réveil doit relancer la garde, qui remet Swift Launcher devant.
   if adb root 2>&1 | grep -qi "cannot run as root"; then
@@ -406,10 +452,6 @@ else
     shot 07-demarrage-auto
     top | grep -q "$PKG/" || fail "au démarrage, Swift Launcher ne revient pas devant l'autre accueil ($(top | head -1 | tr -s ' '))"
     note "Démarrage auto : Swift Launcher revient devant l'autre accueil dès le démarrage."
-    adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$OLD" >/dev/null
-    sleep 22
-    top | grep -q "$PKG/" || fail "la remise devant programmée (10 s après le démarrage) n'a pas fonctionné"
-    note "Démarrage auto : la remise devant programmée fonctionne aussi."
   fi
 fi
 alive || fail "plantage pendant le test du démarrage automatique"

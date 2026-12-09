@@ -1,16 +1,14 @@
 package lu.swift.launcher
 
-import android.app.AlarmManager
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.SystemClock
 import android.provider.Settings
 
 /**
  * Sur certains autoradios, le système lance son propre accueil à chaque démarrage, même quand un autre
- * est choisi par défaut. Ici Swift Launcher se remet devant tout seul : tout de suite, puis 10 s et 30 s plus tard.
+ * est choisi par défaut. Ici Swift Launcher se remet devant tout seul, tout de suite ; ensuite la garde
+ * (voir HomeGuard) le maintient devant, sans minuteur.
  *
  * Depuis Android 10, une appli ne peut pas ouvrir un écran en arrière-plan, sauf si l'utilisateur lui a donné
  * l'autorisation « Afficher par-dessus les autres applis ». C'est cette autorisation qui active la fonction.
@@ -49,26 +47,6 @@ object AutoStart {
         Trips.ensureService(app)
         if (!prefs.autoStart) return
         bringToFront(app)
-        schedule(app, 10_000L, 1)
-        schedule(app, 30_000L, 2)
-    }
-
-    private fun schedule(ctx: Context, delayMs: Long, code: Int) {
-        try {
-            val alarms = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-            val pending = PendingIntent.getBroadcast(
-                ctx,
-                code,
-                Intent(ctx, ComeBackReceiver::class.java),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            alarms.setAndAllowWhileIdle(
-                AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                SystemClock.elapsedRealtime() + delayMs,
-                pending,
-            )
-        } catch (e: Throwable) {
-        }
     }
 }
 
@@ -83,16 +61,6 @@ class BootReceiver : BroadcastReceiver() {
             } else {
                 AutoStart.onBoot(context)
             }
-        } catch (e: Throwable) {
-        }
-    }
-}
-
-/** Réveil programmé après le démarrage : remet Swift Launcher devant si un autre accueil est repassé dessus. */
-class ComeBackReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        try {
-            if (Prefs(context).autoStart) AutoStart.bringToFront(context)
         } catch (e: Throwable) {
         }
     }

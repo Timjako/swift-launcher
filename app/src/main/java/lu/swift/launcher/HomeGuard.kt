@@ -42,6 +42,9 @@ object HomeGuard {
 
     private const val USAGE_OP = "android:get_usage_stats"
 
+    /** Pause sans heure de fin : elle dure jusqu'au retour dans Swift Launcher (voir [holdForOldHome]). */
+    const val HOLD = Long.MAX_VALUE
+
     /** Dernier battement du service (le service et l'écran sont dans le même processus) : 0 s'il ne tourne pas. */
     @Volatile
     var beat = 0L
@@ -79,6 +82,7 @@ object HomeGuard {
         val p = Prefs(ctx)
         return when {
             now - beat > 4_000L -> "Service arrêté"
+            p.guardPause == HOLD -> "En pause : ancien accueil ouvert"
             now < p.guardPause -> "En pause jusqu'à " + hhmm(p.guardPause)
             p.guardNote.isEmpty() -> "Activé"
             else -> "Activé · " + p.guardNote
@@ -140,9 +144,17 @@ object HomeGuard {
         }
     }
 
-    /** On rouvre volontairement l'ancien accueil : la garde se tait un moment pour ne pas le refermer. */
+    /** Pause pour une durée fixe : seulement le mode de secours (une appli qui plante ne doit pas être remise devant). */
     fun pauseFor(ctx: Context, ms: Long) {
         Prefs(ctx).guardPause = System.currentTimeMillis() + ms
+    }
+
+    /**
+     * On ouvre volontairement l'ancien accueil : la garde se tait, sans minuteur, jusqu'au retour dans Swift Launcher
+     * (ou au prochain démarrage de l'autoradio). C'est la seule exception à « Swift Launcher reste devant ».
+     */
+    fun holdForOldHome(ctx: Context) {
+        Prefs(ctx).guardPause = HOLD
     }
 
     /** L'utilisateur est revenu dans Swift Launcher : la garde reprend. */
@@ -159,7 +171,9 @@ object HomeGuard {
  *
  * La règle n'est pas « réagir quand l'autre accueil arrive » (un retour manqué laisserait l'autre accueil en place
  * pour toujours) mais « tant que l'écran est allumé, que Swift Launcher n'est pas devant et que l'appli au premier plan
- * est un autre accueil, on réessaie » : toutes les 0,7 s, sans limite.
+ * est un autre accueil, on réessaie » : toutes les 0,7 s, sans limite et sans minuteur.
+ * Seules exceptions : l'ancien accueil ouvert exprès (pause jusqu'au retour dans Swift Launcher), l'écran des applis
+ * récentes de l'accueil d'origine, et le mode de secours.
  */
 class GuardService : Service() {
 
@@ -171,9 +185,7 @@ class GuardService : Service() {
     private var fgClass = ""
     private var homes: Set<String> = emptySet()
     private var homesAt = 0L
-    private val yanks = ArrayDeque<Long>()
     private var nextTry = 0L
-    private var fails = 0
     private var lastNoteText = ""
     private var lastNoteAt = 0L
     private var anchor: View? = null
@@ -332,10 +344,7 @@ class GuardService : Service() {
 
         val pkg = fg ?: return
         // Swift Launcher est devant (selon le système et selon lui-même) : rien à faire.
-        if (pkg == packageName || HomeGuard.visible) {
-            fails = 0
-            return
-        }
+        if (pkg == packageName || HomeGuard.visible) return
         if (pkg !in otherHomes(now)) return
         // Un écran de type « applis récentes » rangé dans l'appli d'accueil d'origine n'est pas l'accueil : on le laisse.
         if (fgClass.contains("recent", ignoreCase = true)) return
@@ -346,23 +355,11 @@ class GuardService : Service() {
             return
         }
         if (now < nextTry) return
-        // On réessaie toutes les 0,7 s ; après vingt échecs de suite, toutes les 3 s (sans jamais renoncer).
-        nextTry = now + if (fails > 20) 3_000L else 700L
-
-        // Seule limite : si on relance plus de trente fois en vingt secondes, on souffle vingt secondes.
-        yanks.addLast(now)
-        while (yanks.isNotEmpty() && now - yanks.first() > 20_000L) yanks.removeFirst()
-        if (yanks.size > 30) {
-            prefs.guardPause = now + 20_000L
-            yanks.clear()
-            note("souffle", now)
-            return
-        }
+        // On réessaie toutes les 0,7 s, sans jamais renoncer.
+        nextTry = now + 700L
         if (AutoStart.bringToFront(app)) {
-            fails++
             note("retour " + pkg.substringAfterLast('.'), now)
         } else {
-            fails++
             note("refus", now)
         }
     }
