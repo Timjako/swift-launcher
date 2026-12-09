@@ -88,14 +88,10 @@ private fun DrawScope.wheel(cx: Float, cy: Float, pal: Pal) {
 @Composable
 fun CarView(
     pal: Pal,
-    glowOn: Boolean,
-    glowColor: Color,
-    glowLevel: Int,
     modifier: Modifier = Modifier,
     showCar: Boolean = true,
 ) {
     val p = remember { CarPaths() }
-    val b = if (glowOn) glowLevel / 100f else 0f
 
     Canvas(modifier) {
         val k = size.width / 460f
@@ -103,22 +99,8 @@ fun CarView(
             val thin = Stroke(1.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             val dark = Color(0xFF12151F)
 
-            // Ombre au sol, puis éclairage sous la voiture (derrière la carrosserie).
+            // Ombre au sol.
             radialEllipse(230f, 174f, 205f, 13f, listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent))
-            radialEllipse(
-                230f, 173f, 228f, 24f,
-                listOf(glowColor.copy(alpha = 0.75f * b), glowColor.copy(alpha = 0.3f * b), Color.Transparent),
-            )
-            radialEllipse(
-                230f, 172f, 196f, 9f,
-                listOf(glowColor.copy(alpha = 0.95f * b), glowColor.copy(alpha = 0.35f * b), Color.Transparent),
-            )
-            drawOval(
-                color = (if (glowOn) glowColor else pal.ink).copy(alpha = if (glowOn) 0.35f + 0.4f * b else 0.2f),
-                topLeft = Offset(230f - 212f, 174f - 15f),
-                size = Size(424f, 30f),
-                style = Stroke(1.2f),
-            )
 
             if (!showCar) return@scale
 

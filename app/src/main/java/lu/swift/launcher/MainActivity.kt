@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
         prefs = Prefs(this)
         media = MediaWatcher(applicationContext, prefs)
         Car3DHost.car = Car3D(applicationContext)
+        runCarDemo(intent)
         speed = SpeedWatcher(applicationContext)
         updater = Updater(applicationContext)
         autoOn = prefs.autoStart
@@ -176,8 +177,21 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    /**
+     * Commandes du test automatique : `am start -n lu.swift.launcher/.MainActivity --es car3d page,doorL,seatL`.
+     * « page » ouvre la voiture en page entière ; les autres touchent la voiture comme le ferait un doigt
+     * (voir Car3D.demo). Sans cet extra, rien ne change.
+     */
+    private fun runCarDemo(intent: Intent?) {
+        val cmds = intent?.getStringExtra("car3d") ?: return
+        cmds.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { c ->
+            if (c == "page") Car3DHost.openRequest++ else Car3DHost.car?.demo(c)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (!safeMode) runCarDemo(intent)
         if (!safeMode && intent.hasCategory(Intent.CATEGORY_HOME)) {
             // Un retour de la garde alors qu'on est déjà devant ne doit pas ramener à la première page.
             if (!(HomeGuard.visible && intent.getBooleanExtra("guard", false))) homeTick++

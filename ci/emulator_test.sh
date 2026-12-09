@@ -75,7 +75,7 @@ adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
 adb pull /sdcard/ui.xml "$OUT/ui.xml" >/dev/null 2>&1
 COORDS=$(python3 - "$OUT/ui.xml" <<'PY' 2>/dev/null
 import re, sys
-bright = (48, 80); toggle = (48, 544); glow = (358, 480)   # valeurs de secours
+bright = (48, 80); toggle = (48, 544)   # valeurs de secours
 try:
     xml = open(sys.argv[1], encoding="utf-8").read()
     boxes = [tuple(map(int, m.groups())) for m in re.finditer(
@@ -84,16 +84,13 @@ try:
     if len(bar) >= 4:
         c = lambda b: ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
         bright, toggle = c(bar[0]), c(bar[-1])
-    zone = [b for b in boxes if b[0] >= 96 and (b[2] - b[0]) > 300 and (b[3] - b[1]) < 90]
-    if zone:
-        glow = ((zone[0][0] + zone[0][2]) // 2, (zone[0][1] + zone[0][3]) // 2)
 except Exception:
     pass
-print(bright[0], bright[1], toggle[0], toggle[1], glow[0], glow[1])
+print(bright[0], bright[1], toggle[0], toggle[1])
 PY
 )
-read -r BX BY TX TY GX GY <<< "${COORDS:-48 80 48 544 358 480}"
-note "Boutons : luminosité ($BX,$BY) applications ($TX,$TY) éclairage ($GX,$GY)"
+read -r BX BY TX TY <<< "${COORDS:-48 80 48 544}"
+note "Boutons : luminosité ($BX,$BY) applications ($TX,$TY)"
 
 # ------------------------------------------------------------------ Parcours
 clickables() {
@@ -122,10 +119,6 @@ closes_on_outside_tap() {
 adb shell input tap "$TX" "$TY";  sleep 2; shot 02-applications
 alive || fail "plantage en ouvrant la page des applications"
 adb shell input tap "$TX" "$TY";  sleep 2
-adb shell input tap "$GX" "$GY";  sleep 2; shot 03-eclairage
-alive || fail "plantage en ouvrant le réglage de l'éclairage"
-closes_on_outside_tap "éclairage"; shot 03b-eclairage-ferme
-alive || fail "plantage en refermant le réglage de l'éclairage"
 adb shell input tap "$BX" "$BY";  sleep 2; shot 04-luminosite
 alive || fail "plantage en ouvrant le réglage de la luminosité"
 closes_on_outside_tap "luminosité" "Nuit"; shot 04b-luminosite-ferme
@@ -135,12 +128,13 @@ adb shell input keyevent KEYCODE_HOME; sleep 2
 
 alive || fail "l'appli ne tourne plus à la fin du parcours"
 crashed && fail "plantage pendant le parcours"
-note "Parcours : accueil, applications, éclairage, luminosité (fermés d'un appui à côté), glissement : aucun plantage."
+note "Parcours : accueil, applications, luminosité (fermée d'un appui à côté), glissement : aucun plantage."
 
 # ------------------------------------------------------------------ Voiture 3D
 # La voiture est dessinée avec Filament (rendu logiciel sur l'émulateur : lent, mais il doit sortir une image).
-# Glisser dans la carte de la voiture : la vue tourne et la page ne change pas.
+# Glisser à un doigt dans la carte de la voiture : la vue tourne et la page ne change pas.
 # Glisser ailleurs : la page change.
+# Toucher la voiture : elle s'ouvre en page entière (bouton « Fermer la voiture »), où les portières et les sièges se touchent.
 page_is_apps() {
   adb shell uiautomator dump /sdcard/p.xml >/dev/null 2>&1
   adb pull /sdcard/p.xml "$OUT/p.xml" >/dev/null 2>&1
@@ -204,6 +198,69 @@ else
 fi
 alive || fail "plantage pendant l'essai de la voiture 3D"
 crashed && fail "plantage pendant l'essai de la voiture 3D"
+
+# ------------------------------------------------------------------ Voiture en page entière
+# Un appui sur la voiture l'ouvre en page entière ; Retour la referme.
+# Les portières et les sièges sont aussi commandés par l'intention de test (extra car3d), faute de pouvoir
+# poser deux doigts avec adb. (Informatif : seul un plantage fait échouer le test.)
+car_page() {
+  adb shell uiautomator dump /sdcard/c.xml >/dev/null 2>&1
+  adb pull /sdcard/c.xml "$OUT/c.xml" >/dev/null 2>&1
+  grep -q 'content-desc="Fermer la voiture"\|content-desc="Sortir de la voiture"' "$OUT/c.xml" 2>/dev/null
+}
+car_seated() {
+  grep -q 'content-desc="Sortir de la voiture"' "$OUT/c.xml" 2>/dev/null
+}
+car_demo() {  # commandes séparées par des virgules, envoyées à l'appli déjà ouverte
+  adb shell am start -n "$PKG/.MainActivity" --es car3d "$1" >/dev/null 2>&1
+}
+
+adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$PKG/.MainActivity" >/dev/null
+sleep 4
+if page_is_apps; then adb shell input tap "$TX" "$TY"; sleep 3; fi
+adb shell input tap 300 280; sleep 4
+if car_page; then
+  note "Voiture 3D : un appui sur la voiture l'ouvre en page entière."
+else
+  note "Voiture 3D : un appui sur la voiture n'ouvre pas la page entière (la 3D n'est peut-être pas prête sur l'émulateur)."
+  car_demo page; sleep 4
+  if car_page; then note "Voiture 3D : la page entière s'ouvre par la commande de test."; else note "Voiture 3D : la page entière ne s'ouvre pas, même par la commande de test."; fi
+fi
+shot 13-voiture-page
+alive || fail "plantage en ouvrant la voiture en page entière"
+
+if car_page; then
+  adb shell input swipe 300 300 700 300 700; sleep 6
+  shot 13b-voiture-page-tournee
+  if page_is_apps; then note "Voiture 3D : ÉCHEC, un glissement dans la page entière a changé de page."; else note "Voiture 3D : un glissement dans la page entière ne change pas de page."; fi
+
+  car_demo doorL; sleep 8; shot 14-porte-gauche
+  car_demo doorR; sleep 8; shot 14b-portes-ouvertes
+  alive || fail "plantage en ouvrant les portières"
+
+  car_demo seatL; sleep 10
+  car_page; shot 15-siege-conducteur
+  if car_seated; then note "Voiture 3D : assis côté conducteur, le bouton devient « Sortir de la voiture »."; else note "Voiture 3D : le bouton « Sortir de la voiture » n'apparaît pas côté conducteur."; fi
+  adb shell input swipe 300 300 600 300 700; sleep 5
+  shot 15b-siege-conducteur-tete-tournee
+  alive || fail "plantage assis côté conducteur"
+
+  adb shell input keyevent KEYCODE_BACK; sleep 5
+  car_page; shot 16-sorti-du-siege
+  if car_page && ! car_seated; then note "Voiture 3D : Retour fait sortir du siège sans fermer la page."; else note "Voiture 3D : après Retour, la page n'est pas dans l'état attendu (sortie du siège, page ouverte)."; fi
+
+  car_demo seatR; sleep 10
+  shot 17-siege-passager
+  alive || fail "plantage assis côté passager"
+  adb shell input keyevent KEYCODE_BACK; sleep 4
+  adb shell input keyevent KEYCODE_BACK; sleep 4
+  shot 18-page-fermee
+  if car_page; then note "Voiture 3D : la page entière ne se ferme pas avec Retour."; else note "Voiture 3D : Retour referme la page entière."; fi
+fi
+alive || fail "plantage pendant l'essai de la page entière de la voiture"
+crashed && fail "plantage pendant l'essai de la page entière de la voiture"
+adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$PKG/.MainActivity" >/dev/null
+sleep 3
 
 # ------------------------------------------------------------------ Glisser-déposer (informatif)
 # Appui long puis glissement : changer deux applis de place, en poser une dans la barre, la ressortir.

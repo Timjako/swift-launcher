@@ -76,18 +76,6 @@ class Prefs(ctx: Context) {
         get() = sp.getString("theme", "auto") ?: "auto"
         set(v) { sp.edit().putString("theme", v).apply() }
 
-    var glowOn: Boolean
-        get() = sp.getBoolean("glowOn", true)
-        set(v) { sp.edit().putBoolean("glowOn", v).apply() }
-
-    var glowColor: Int
-        get() = sp.getInt("glowColor", 0xFF3DA5FF.toInt())
-        set(v) { sp.edit().putInt("glowColor", v).apply() }
-
-    var glowLevel: Int
-        get() = sp.getInt("glowLevel", 70)
-        set(v) { sp.edit().putInt("glowLevel", v).apply() }
-
     var brightness: Int
         get() = sp.getInt("brightness", 70)
         set(v) { sp.edit().putInt("brightness", v).apply() }

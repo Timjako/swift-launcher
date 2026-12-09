@@ -228,16 +228,6 @@ internal fun Modifier.tap(onClick: () -> Unit): Modifier {
 /** Absorbe les appuis : ils ne traversent pas jusqu'au fond qui referme le réglage. */
 internal fun Modifier.swallowTaps(): Modifier = pointerInput(Unit) { detectTapGestures { } }
 
-private val Swatches = listOf(
-    "Blanc" to 0xFFFFFFFF,
-    "Bleu" to 0xFF3DA5FF,
-    "Cyan" to 0xFF35E0D0,
-    "Vert" to 0xFF4AE27C,
-    "Ambre" to 0xFFFFB02E,
-    "Rouge" to 0xFFFF4D4D,
-    "Violet" to 0xFFA47BFF,
-)
-
 internal val Squircle = RoundedCornerShape(percent = 22)
 
 // ---------------------------------------------------------------- Écran principal
@@ -276,12 +266,9 @@ fun LauncherScreen(
     val progress = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
 
     var showBright by remember { mutableStateOf(false) }
-    var showGlow by remember { mutableStateOf(false) }
+    var showCar by remember { mutableStateOf(false) }
     var showTrips by remember { mutableStateOf(false) }
     var showMusicPick by remember { mutableStateOf(false) }
-    var glowOn by remember { mutableStateOf(prefs.glowOn) }
-    var glowColor by remember { mutableStateOf(Color(prefs.glowColor)) }
-    var glowLevel by remember { mutableIntStateOf(prefs.glowLevel) }
     var bright by remember { mutableIntStateOf(prefs.brightness) }
 
     // Raccourcis de la barre de gauche et glisser-déposer.
@@ -301,21 +288,25 @@ fun LauncherScreen(
     // L'appli de musique choisie, retrouvée parmi les applis installées.
     val musicApp = remember(apps, media.appKey) { apps.firstOrNull { it.key == media.appKey } }
 
+    // Le test automatique peut demander la voiture en page entière.
+    LaunchedEffect(Car3DHost.openRequest) {
+        if (Car3DHost.openRequest > 0) showCar = true
+    }
+
     LaunchedEffect(homeTick) {
         if (homeTick > 0) {
             showBright = false
-            showGlow = false
+            showCar = false
             showTrips = false
             showMusicPick = false
             pager.animateScrollToPage(0)
         }
     }
 
-    BackHandler(enabled = showMusicPick || showBright || showGlow || pager.currentPage == 1) {
+    BackHandler(enabled = showMusicPick || showBright || pager.currentPage == 1) {
         when {
             showMusicPick -> showMusicPick = false
             showBright -> showBright = false
-            showGlow -> showGlow = false
             else -> scope.launch { pager.animateScrollToPage(0) }
         }
     }
@@ -355,33 +346,14 @@ fun LauncherScreen(
                 }
             } else HorizontalPager(
                 state = pager,
-                userScrollEnabled = !showGlow && !drag.active,
+                userScrollEnabled = !drag.active,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             ) { page ->
                 if (page == 0) {
                     HomePage(
                         pal = pal,
-                        showGlow = showGlow,
-                        glowOn = glowOn,
-                        glowColor = glowColor,
-                        glowLevel = glowLevel,
-                        onToggleGlow = { showGlow = !showGlow },
-                        onPower = {
-                            glowOn = !glowOn
-                            prefs.glowOn = glowOn
-                        },
-                        onColor = {
-                            glowColor = it
-                            glowOn = true
-                            prefs.glowColor = it.toArgb()
-                            prefs.glowOn = true
-                        },
-                        onLevel = {
-                            glowLevel = it
-                            glowOn = true
-                            prefs.glowLevel = it
-                            prefs.glowOn = true
-                        },
+                        showCarView = !showCar,
+                        onCarOpen = { showCar = true },
                         media = media,
                         speed = speed,
                         musicApp = musicApp,
@@ -421,6 +393,20 @@ fun LauncherScreen(
                     )
                 }
             }
+        }
+
+        if (showCar) {
+            val car = Car3DHost.car?.takeIf { !it.failed }
+            if (car != null) {
+                Box(Modifier.fillMaxSize().background(Color(0xFF0B1220))) {
+                    Wallpaper(R.drawable.wp_night, 1f, 0f)
+                    Wallpaper(R.drawable.wp_day, dayAlpha, 0f)
+                    Box(Modifier.fillMaxSize().background(pal.veil))
+                    CarPage(pal, car) { showCar = false }
+                }
+            }
+            // Pas de voiture en 3D (pas démarrée, ou en échec) : la page ne s'ouvre pas.
+            LaunchedEffect(car == null) { if (car == null) showCar = false }
         }
 
         if (showBright) {
@@ -756,14 +742,8 @@ private fun BrightPopover(
 @Composable
 private fun HomePage(
     pal: Pal,
-    showGlow: Boolean,
-    glowOn: Boolean,
-    glowColor: Color,
-    glowLevel: Int,
-    onToggleGlow: () -> Unit,
-    onPower: () -> Unit,
-    onColor: (Color) -> Unit,
-    onLevel: (Int) -> Unit,
+    showCarView: Boolean,
+    onCarOpen: () -> Unit,
     media: MediaWatcher,
     speed: Int,
     musicApp: AppEntry?,
@@ -777,10 +757,7 @@ private fun HomePage(
             Modifier.fillMaxSize().padding(start = 24.dp, top = 24.dp, end = 28.dp, bottom = 36.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            CarCard(
-                Modifier.weight(1.25f).fillMaxHeight(),
-                pal, showGlow, glowOn, glowColor, glowLevel, onToggleGlow,
-            )
+            CarCard(Modifier.weight(1.25f).fillMaxHeight(), pal, showCarView, onCarOpen)
             Column(
                 Modifier.weight(1f).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -789,165 +766,33 @@ private fun HomePage(
                 SpeedCard(Modifier.fillMaxWidth().height(150.dp), pal, speed, trip, onTrips)
             }
         }
-        if (showGlow) {
-            // Un appui en dehors du réglage de l'éclairage le referme, sans activer ce qui se trouve dessous.
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                        onToggleGlow()
-                    },
-            )
-            // Même découpage que ci-dessus, pour que le réglage retombe au bas de la carte de la voiture.
-            Row(
-                Modifier.fillMaxSize().padding(start = 24.dp, top = 24.dp, end = 28.dp, bottom = 36.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                Box(Modifier.weight(1.25f).fillMaxHeight()) {
-                    GlowPanel(
-                        Modifier.align(Alignment.BottomCenter).padding(16.dp),
-                        pal, glowOn, glowColor, glowLevel, onPower, onColor, onLevel,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-            }
-        }
     }
 }
 
+/**
+ * La carte de la voiture : un doigt la fait tourner, deux doigts la montent ou la descendent, le pincement zoome,
+ * un appui l'ouvre en page entière. Tout y est consommé : le doigt sur la voiture ne change jamais de page.
+ */
 @Composable
-private fun CarCard(
-    modifier: Modifier,
-    pal: Pal,
-    showGlow: Boolean,
-    glowOn: Boolean,
-    glowColor: Color,
-    glowLevel: Int,
-    onToggleGlow: () -> Unit,
-) {
+private fun CarCard(modifier: Modifier, pal: Pal, showView: Boolean, onOpen: () -> Unit) {
     val shape = RoundedCornerShape(28.dp)
-    val pad by animateDpAsState(if (showGlow) 124.dp else 0.dp, tween(300), label = "carPad")
     // La voiture en 3D, si elle a pu démarrer ; sinon le dessin d'origine reste.
     val car = Car3DHost.car?.takeIf { !it.failed }
     val fade by animateFloatAsState(if (car != null && car.shown) 1f else 0f, tween(260), label = "carFade")
     Box(modifier.clip(shape).background(pal.tile).border(1.dp, pal.hair, shape)) {
         Box(
-            Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 22.dp).padding(bottom = pad),
+            Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 22.dp),
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.fillMaxWidth().aspectRatio(460f / 196f)) {
-                // Ombre et éclairage sous la voiture ; le dessin de la carrosserie s'efface quand la 3D est là.
-                CarView(pal, glowOn, glowColor, glowLevel, Modifier.fillMaxSize(), showCar = fade < 1f)
-                if (car == null) {
-                    // Zone sous la voiture : un appui ouvre le réglage de l'éclairage.
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth(0.96f)
-                            .fillMaxHeight(0.26f)
-                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                                onToggleGlow()
-                            },
-                    )
-                }
+                // Ombre au sol ; le dessin de la carrosserie s'efface quand la 3D est là.
+                CarView(pal, Modifier.fillMaxSize(), showCar = fade < 1f)
             }
         }
         if (car != null) {
-            // La 3D occupe toute la carte (la voiture doit tenir sous tous les angles) ; elle suit le décalage
-            // du dessin quand le panneau d'éclairage s'ouvre.
-            Car3DView(
-                car,
-                Modifier.fillMaxSize().graphicsLayer { translationY = -pad.toPx() / 2f },
-            )
-            // Toute la carte est une zone de rotation : le doigt fait tourner la voiture et ne change jamais
-            // de page. Un appui dans le bas de la carte (sous la voiture) ouvre le réglage de l'éclairage.
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .pointerInput(car) {
-                        detectDragGestures(
-                            onDragStart = { car.dragStart() },
-                            onDragEnd = { car.dragEnd() },
-                            onDragCancel = { car.dragEnd() },
-                            onDrag = { change, amount ->
-                                change.consume()
-                                car.drag(amount.x, amount.y)
-                            },
-                        )
-                    }
-                    .pointerInput(onToggleGlow) {
-                        detectTapGestures { offset ->
-                            if (offset.y > size.height * 0.7f) onToggleGlow()
-                        }
-                    },
-            )
-        }
-    }
-}
-
-@Composable
-private fun GlowPanel(
-    modifier: Modifier,
-    pal: Pal,
-    on: Boolean,
-    color: Color,
-    level: Int,
-    onPower: () -> Unit,
-    onColor: (Color) -> Unit,
-    onLevel: (Int) -> Unit,
-) {
-    val shape = RoundedCornerShape(24.dp)
-    Column(
-        modifier
-            .clip(shape)
-            .background(pal.pop)
-            .border(1.dp, pal.hair, shape)
-            .swallowTaps()
-            .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .tap(onPower)
-                    .clip(CircleShape)
-                    .background(if (on) color else pal.tile),
-                contentAlignment = Alignment.Center,
-            ) { Glyph(POWER, if (on) Color(0xFF0B0D14) else pal.ink, 22.dp, 2f) }
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
-                Swatches.forEach { (_, hex) ->
-                    val c = Color(hex)
-                    val selected = c == color
-                    Box(
-                        Modifier
-                            .size(34.dp)
-                            .tap { onColor(c) }
-                            .clip(CircleShape)
-                            .background(c)
-                            .border(
-                                if (selected) 2.dp else 1.dp,
-                                if (selected) pal.ink else Color.Gray.copy(alpha = 0.35f),
-                                CircleShape,
-                            ),
-                    )
-                }
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Glyph(SUN_SMALL, pal.dim, 20.dp, 1.8f)
-            Slider(
-                value = level.toFloat(),
-                onValueChange = { onLevel(it.toInt()) },
-                valueRange = 0f..100f,
-                modifier = Modifier.weight(1f),
-                colors = SliderDefaults.colors(
-                    thumbColor = color,
-                    activeTrackColor = color,
-                    inactiveTrackColor = pal.ink.copy(alpha = 0.2f),
-                ),
-            )
-            Glyph(SUN, pal.ink, 26.dp, 1.8f)
+            // La 3D occupe toute la carte : la voiture doit tenir sous tous les angles.
+            if (showView) Car3DView(car, Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().carTouch(car) { onOpen() })
         }
     }
 }
