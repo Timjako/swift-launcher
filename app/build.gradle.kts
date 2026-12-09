@@ -16,6 +16,10 @@ android {
         targetSdk = 34
         versionCode = runNumber
         versionName = "0.1.$runNumber"
+        // La 3D (Filament) apporte des bibliothèques natives : on ne garde que les puces utiles.
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
+        }
     }
 
     signingConfigs {
@@ -65,6 +69,11 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+
+    // Voiture en 3D
+    implementation("com.google.android.filament:filament-android:1.71.4")
+    implementation("com.google.android.filament:gltfio-android:1.71.4")
+    implementation("com.google.android.filament:filament-utils-android:1.71.4")
 
     testImplementation("junit:junit:4.13.2")
 }

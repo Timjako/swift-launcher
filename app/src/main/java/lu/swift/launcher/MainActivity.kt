@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
 
         prefs = Prefs(this)
         media = MediaWatcher(applicationContext, prefs)
+        Car3DHost.car = Car3D(applicationContext)
         speed = SpeedWatcher(applicationContext)
         updater = Updater(applicationContext)
         autoOn = prefs.autoStart
@@ -167,6 +168,8 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         if (!safeMode) {
             media.stop()
+            Car3DHost.car?.destroy()
+            Car3DHost.car = null
             // Une fermeture normale n'est pas un plantage.
             CrashGuard.healthy(applicationContext)
         }

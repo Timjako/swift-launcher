@@ -2,7 +2,7 @@
 
 Accueil perso pour l'autoradio Android de la Suzuki Swift Sport.
 
-- Page d'accueil : voiture avec éclairage réglable, lecteur de musique, vitesse (toucher la carte de vitesse ouvre les trajets).
+- Page d'accueil : voiture en 3D avec éclairage réglable (le doigt sur la carte de la voiture la fait tourner, sans jamais changer de page), lecteur de musique, vitesse (toucher la carte de vitesse ouvre les trajets).
 - Page des applications : on glisse vers la gauche, ou on touche le bouton en bas de la barre.
 - Barre de gauche : luminosité (avec choix Auto / Jour / Nuit), puis les raccourcis (Car Link et Paramètres au départ), puis le bouton des applications.
 - Bouton Accueil de l'autoradio : il ouvre directement l'accueil d'origine (réglage « Sélection du launcher d'accueil » de l'usine, qui ne propose que les accueils du fabricant). La tuile « Bouton Accueil » active une garde permanente : tant que l'écran est allumé et que l'appli au premier plan est un autre accueil, Swift Launcher se remet devant, en réessayant toutes les 0,7 s sans limite (un retour manqué ne laisse donc jamais l'autre accueil en place). Elle demande « Afficher par-dessus les autres applis » et « Accès aux données d'utilisation » (aucune des deux n'est bloquée par Play Protect). Elle se tait deux heures après « Ancien accueil » (ou jusqu'au retour dans Swift Launcher) et en mode de secours. Seule limite : au-delà de trente relances en vingt secondes, elle souffle vingt secondes. Un service au premier plan la porte, avec une fenêtre invisible d'un pixel qui autorise l'ouverture en arrière-plan ; un réveil toutes les vingt secondes relance le service s'il a été arrêté.
@@ -74,3 +74,12 @@ Lire le titre et la pochette demande l'accès aux notifications, que Google Play
 - le titre et l'artiste s'affichent quand l'appli les annonce : Spotify après avoir activé « État de l'appareil » dans ses réglages, et la plupart des lecteurs de fichiers musicaux. Les autres applis n'annoncent rien : la carte montre alors leur nom.
 
 L'ancienne version, avec accès aux notifications, est dans l'historique git (commit `fefa3a2`).
+
+## Voiture en 3D
+
+Le modèle de la Swift Sport (`app/src/main/assets/swift_sport.glb`, 166 000 triangles, intérieur compris) est affiché avec Filament dans la carte de la voiture.
+Toute la carte est une zone de rotation : un glissement à un doigt fait tourner la voiture (cap et hauteur), avec un peu d'élan, et ne change jamais de page.
+Un appui dans le bas de la carte ouvre toujours le réglage de l'éclairage.
+Le rendu ne dessine que quand la voiture bouge, pour ne pas charger la puce de l'autoradio.
+Si la 3D ne peut pas démarrer (pas d'OpenGL ES 3, ou deux démarrages de suite sans une seule image), le dessin d'origine reste à l'écran, jusqu'à la version suivante.
+L'éclairage de studio (`studio_ibl.ktx`) est fabriqué avec l'outil cmgen de Filament à partir d'une image HDR synthétique.

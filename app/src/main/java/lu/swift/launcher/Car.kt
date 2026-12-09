@@ -86,7 +86,14 @@ private fun DrawScope.wheel(cx: Float, cy: Float, pal: Pal) {
 }
 
 @Composable
-fun CarView(pal: Pal, glowOn: Boolean, glowColor: Color, glowLevel: Int, modifier: Modifier = Modifier) {
+fun CarView(
+    pal: Pal,
+    glowOn: Boolean,
+    glowColor: Color,
+    glowLevel: Int,
+    modifier: Modifier = Modifier,
+    showCar: Boolean = true,
+) {
     val p = remember { CarPaths() }
     val b = if (glowOn) glowLevel / 100f else 0f
 
@@ -112,6 +119,8 @@ fun CarView(pal: Pal, glowOn: Boolean, glowColor: Color, glowLevel: Int, modifie
                 size = Size(424f, 30f),
                 style = Stroke(1.2f),
             )
+
+            if (!showCar) return@scale
 
             // Carrosserie
             drawPath(

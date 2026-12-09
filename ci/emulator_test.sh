@@ -75,7 +75,7 @@ adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
 adb pull /sdcard/ui.xml "$OUT/ui.xml" >/dev/null 2>&1
 COORDS=$(python3 - "$OUT/ui.xml" <<'PY' 2>/dev/null
 import re, sys
-bright = (48, 80); toggle = (48, 544); glow = (358, 375)   # valeurs de secours
+bright = (48, 80); toggle = (48, 544); glow = (358, 480)   # valeurs de secours
 try:
     xml = open(sys.argv[1], encoding="utf-8").read()
     boxes = [tuple(map(int, m.groups())) for m in re.finditer(
@@ -92,7 +92,7 @@ except Exception:
 print(bright[0], bright[1], toggle[0], toggle[1], glow[0], glow[1])
 PY
 )
-read -r BX BY TX TY GX GY <<< "${COORDS:-48 80 48 544 358 375}"
+read -r BX BY TX TY GX GY <<< "${COORDS:-48 80 48 544 358 480}"
 note "Boutons : luminosité ($BX,$BY) applications ($TX,$TY) éclairage ($GX,$GY)"
 
 # ------------------------------------------------------------------ Parcours
@@ -136,6 +136,55 @@ adb shell input keyevent KEYCODE_HOME; sleep 2
 alive || fail "l'appli ne tourne plus à la fin du parcours"
 crashed && fail "plantage pendant le parcours"
 note "Parcours : accueil, applications, éclairage, luminosité (fermés d'un appui à côté), glissement : aucun plantage."
+
+# ------------------------------------------------------------------ Voiture 3D
+# La voiture est dessinée avec Filament (rendu logiciel sur l'émulateur : lent, mais il doit sortir une image).
+# Glisser dans la carte de la voiture : la vue tourne et la page ne change pas.
+# Glisser ailleurs : la page change.
+page_is_apps() {
+  adb shell uiautomator dump /sdcard/p.xml >/dev/null 2>&1
+  adb pull /sdcard/p.xml "$OUT/p.xml" >/dev/null 2>&1
+  grep -q 'text="Mise à jour"' "$OUT/p.xml" 2>/dev/null
+}
+adb shell input keyevent KEYCODE_HOME; sleep 3
+if page_is_apps; then adb shell input tap "$TX" "$TY"; sleep 3; fi
+sleep 10
+shot 06-voiture-3d-a
+adb logcat -d -s Car3D:E > "$OUT/car3d-log.txt" 2>&1
+if grep -q "Car3D" "$OUT/car3d-log.txt"; then
+  note "Voiture 3D : la 3D n'a pas pu démarrer, le dessin reste. $(head -c 300 "$OUT/car3d-log.txt" | tr '\n' ' ')"
+else
+  note "Voiture 3D : aucun message d'erreur du moteur 3D."
+fi
+adb shell input swipe 220 250 480 250 700; sleep 4
+shot 06-voiture-3d-b
+if page_is_apps; then
+  note "Voiture 3D : ÉCHEC, un glissement sur la voiture a changé de page."
+  adb shell input tap "$TX" "$TY"; sleep 3
+else
+  note "Voiture 3D : un glissement sur la voiture ne change pas de page."
+fi
+if cmp -s "$OUT/06-voiture-3d-a.png" "$OUT/06-voiture-3d-b.png"; then
+  note "Voiture 3D : l'image n'a pas changé après le glissement (la 3D n'est pas affichée, ou elle ne tourne pas)."
+else
+  note "Voiture 3D : l'image a changé après le glissement."
+fi
+adb shell input swipe 220 480 480 200 700; sleep 3
+if page_is_apps; then
+  note "Voiture 3D : ÉCHEC, un glissement en diagonale sur la voiture a changé de page."
+  adb shell input tap "$TX" "$TY"; sleep 3
+else
+  note "Voiture 3D : un glissement en diagonale ne change pas de page."
+fi
+adb shell input swipe 800 300 300 300 250; sleep 3
+if page_is_apps; then
+  note "Voiture 3D : un glissement hors de la carte change bien de page."
+  adb shell input tap "$TX" "$TY"; sleep 3
+else
+  note "Voiture 3D : un glissement hors de la carte ne change pas de page (anormal)."
+fi
+alive || fail "plantage pendant l'essai de la voiture 3D"
+crashed && fail "plantage pendant l'essai de la voiture 3D"
 
 # ------------------------------------------------------------------ Glisser-déposer (informatif)
 # Appui long puis glissement : changer deux applis de place, en poser une dans la barre, la ressortir.

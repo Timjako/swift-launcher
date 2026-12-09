@@ -14,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -826,24 +827,56 @@ private fun CarCard(
 ) {
     val shape = RoundedCornerShape(28.dp)
     val pad by animateDpAsState(if (showGlow) 124.dp else 0.dp, tween(300), label = "carPad")
+    // La voiture en 3D, si elle a pu démarrer ; sinon le dessin d'origine reste.
+    val car = Car3DHost.car?.takeIf { !it.failed }
+    val fade by animateFloatAsState(if (car != null && car.shown) 1f else 0f, tween(260), label = "carFade")
     Box(modifier.clip(shape).background(pal.tile).border(1.dp, pal.hair, shape)) {
         Box(
             Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 22.dp).padding(bottom = pad),
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.fillMaxWidth().aspectRatio(460f / 196f)) {
-                CarView(pal, glowOn, glowColor, glowLevel, Modifier.fillMaxSize())
-                // Zone sous la voiture : un appui ouvre le réglage de l'éclairage.
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth(0.96f)
-                        .fillMaxHeight(0.26f)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                            onToggleGlow()
-                        },
-                )
+                // Ombre et éclairage sous la voiture ; le dessin de la carrosserie s'efface quand la 3D est là.
+                CarView(pal, glowOn, glowColor, glowLevel, Modifier.fillMaxSize(), showCar = fade < 1f)
+                if (car != null) {
+                    Car3DView(car, Modifier.fillMaxSize())
+                } else {
+                    // Zone sous la voiture : un appui ouvre le réglage de l'éclairage.
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth(0.96f)
+                            .fillMaxHeight(0.26f)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                                onToggleGlow()
+                            },
+                    )
+                }
             }
+        }
+        if (car != null) {
+            // Toute la carte est une zone de rotation : le doigt fait tourner la voiture et ne change jamais
+            // de page. Un appui dans le bas de la carte (sous la voiture) ouvre le réglage de l'éclairage.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(car) {
+                        detectDragGestures(
+                            onDragStart = { car.dragStart() },
+                            onDragEnd = { car.dragEnd() },
+                            onDragCancel = { car.dragEnd() },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                car.drag(amount.x, amount.y)
+                            },
+                        )
+                    }
+                    .pointerInput(onToggleGlow) {
+                        detectTapGestures { offset ->
+                            if (offset.y > size.height * 0.7f) onToggleGlow()
+                        }
+                    },
+            )
         }
     }
 }
