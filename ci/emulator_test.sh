@@ -388,6 +388,28 @@ PY
       if top | grep -q "$PKG/"; then note "Ancien accueil : Swift Launcher a repris la place de l'ancien accueil ouvert exprès (anormal)."
       else note "Ancien accueil : ouvert exprès, il reste devant (30 s plus tard, sans minuteur)."; fi
     fi
+    # Un appui sur Home depuis l'ancien accueil ramène Swift Launcher, sans repasser par les applications.
+    adb shell input keyevent KEYCODE_HOME
+    for _ in $(seq 1 40); do
+      top | grep -q "$PKG/" && break
+      sleep 0.2
+    done
+    if top | grep -q "$PKG/"; then note "Ancien accueil : un appui sur Home (touche) ramène Swift Launcher."
+    else note "Ancien accueil : un appui sur Home (touche) ne ramène pas Swift Launcher (la touche n'est pas annoncée sur l'émulateur ?)."; fi
+    shot 09c-home-depuis-ancien
+    # Variante : on quitte l'ancien accueil pour une autre appli, puis Home rouvre l'ancien accueil.
+    adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$PKG/.MainActivity" >/dev/null
+    sleep 3
+    if ! page_is_apps; then adb shell input tap "$TX" "$TY"; sleep 3; fi
+    adb shell input tap "$OX" "$OY"; sleep 7
+    adb shell am start -n com.android.settings/.Settings >/dev/null 2>&1; sleep 4
+    adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$GOLD" >/dev/null
+    for _ in $(seq 1 40); do
+      top | grep -q "$PKG/" && break
+      sleep 0.2
+    done
+    if top | grep -q "$PKG/"; then note "Ancien accueil : après une autre appli, l'ancien accueil qui repasse devant ramène Swift Launcher."
+    else note "Ancien accueil : après une autre appli, l'ancien accueil qui repasse devant ne ramène pas Swift Launcher ($(top | head -1 | tr -s ' '))."; fi
     # Retour dans Swift Launcher : la garde reprend tout de suite.
     adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$PKG/.MainActivity" >/dev/null
     sleep 4

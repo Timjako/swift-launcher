@@ -12,6 +12,7 @@ import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.os.Build
@@ -42,8 +43,14 @@ object HomeGuard {
 
     private const val USAGE_OP = "android:get_usage_stats"
 
-    /** Pause sans heure de fin : elle dure jusqu'au retour dans Swift Launcher (voir [holdForOldHome]). */
+    /** Pause sans heure de fin : elle dure jusqu'au prochain appui sur Home ou au retour dans Swift Launcher. */
     const val HOLD = Long.MAX_VALUE
+
+    /**
+     * Après l'ouverture de l'ancien accueil, ses propres affichages (il peut se relancer en démarrant) ne comptent pas
+     * comme un appui sur Home : la garde n'écoute qu'après ce délai.
+     */
+    const val HOLD_GRACE_MS = 4_000L
 
     /** Dernier battement du service (le service et l'écran sont dans le même processus) : 0 s'il ne tourne pas. */
     @Volatile
@@ -82,7 +89,7 @@ object HomeGuard {
         val p = Prefs(ctx)
         return when {
             now - beat > 4_000L -> "Service arrêté"
-            p.guardPause == HOLD -> "En pause : ancien accueil ouvert"
+            p.guardPause == HOLD -> "Ancien accueil ouvert · Home pour revenir"
             now < p.guardPause -> "En pause jusqu'à " + hhmm(p.guardPause)
             p.guardNote.isEmpty() -> "Activé"
             else -> "Activé · " + p.guardNote
@@ -150,11 +157,14 @@ object HomeGuard {
     }
 
     /**
-     * On ouvre volontairement l'ancien accueil : la garde se tait, sans minuteur, jusqu'au retour dans Swift Launcher
-     * (ou au prochain démarrage de l'autoradio). C'est la seule exception à « Swift Launcher reste devant ».
+     * On ouvre volontairement l'ancien accueil : la garde se tait, sans minuteur, jusqu'au prochain appui sur Home
+     * (l'ancien accueil repasse devant, ou le système annonce la touche Accueil) ou jusqu'au retour dans Swift Launcher.
+     * C'est la seule exception à « Swift Launcher reste devant ».
      */
     fun holdForOldHome(ctx: Context) {
-        Prefs(ctx).guardPause = HOLD
+        val p = Prefs(ctx)
+        p.guardHoldAt = System.currentTimeMillis()
+        p.guardPause = HOLD
     }
 
     /** L'utilisateur est revenu dans Swift Launcher : la garde reprend. */
@@ -184,12 +194,23 @@ class GuardService : Service() {
     private var fgTime = 0L
     private var fgClass = ""
     private var homes: Set<String> = emptySet()
+    private var homeActs: Set<String> = emptySet()
     private var homesAt = 0L
     private var nextTry = 0L
     private var lastNoteText = ""
     private var lastNoteAt = 0L
     private var anchor: View? = null
     private var stopped = false
+
+    /** Le système annonce chaque appui sur la touche Accueil (raison « homekey ») quand il la traite lui-même. */
+    private val homeKey = object : BroadcastReceiver() {
+        @Suppress("DEPRECATION")
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != Intent.ACTION_CLOSE_SYSTEM_DIALOGS) return
+            if (intent.getStringExtra("reason") != "homekey") return
+            handler.post { if (!stopped) holdReleased("touche Accueil") }
+        }
+    }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -208,6 +229,16 @@ class GuardService : Service() {
         super.onCreate()
         goForeground()
         addAnchor()
+        try {
+            @Suppress("DEPRECATION")
+            ContextCompat.registerReceiver(
+                this,
+                homeKey,
+                IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        } catch (e: Throwable) {
+        }
         handler.post(tick)
     }
 
@@ -220,6 +251,10 @@ class GuardService : Service() {
     override fun onDestroy() {
         stopped = true
         HomeGuard.beat = 0L
+        try {
+            unregisterReceiver(homeKey)
+        } catch (e: Throwable) {
+        }
         handler.removeCallbacksAndMessages(null)
         thread.quitSafely()
         try {
@@ -285,18 +320,36 @@ class GuardService : Service() {
             val pm = packageManager
             val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
             @Suppress("DEPRECATION")
-            val all = pm.queryIntentActivities(home, 0).map { it.activityInfo.packageName }.toMutableSet()
+            val found = pm.queryIntentActivities(home, 0).map { it.activityInfo }
+            val all = found.map { it.packageName }.toMutableSet()
             all.remove(packageName)
             all.remove("android")
             all.remove("com.android.settings")
             all.remove("com.android.systemui")
             @Suppress("DEPRECATION")
             pm.resolveActivity(Intent(Settings.ACTION_SETTINGS), 0)?.activityInfo?.packageName?.let { all.remove(it) }
+            homeActs = found.filter { it.packageName in all }.map { it.packageName + "/" + it.name }.toSet()
             all
         } catch (e: Throwable) {
             emptySet()
         }
         return homes
+    }
+
+    /**
+     * Un appui sur Home alors que l'ancien accueil a été ouvert exprès : la pause s'arrête et Swift Launcher revient.
+     * Sans effet si la pause n'est pas celle de l'ancien accueil, ou si l'ancien accueil vient juste d'être ouvert.
+     */
+    private fun holdReleased(why: String) {
+        val app = applicationContext
+        val prefs = Prefs(app)
+        val now = System.currentTimeMillis()
+        if (prefs.guardPause != HomeGuard.HOLD) return
+        if (now - prefs.guardHoldAt < HomeGuard.HOLD_GRACE_MS) return
+        if (!HomeGuard.readyCached(app) || !screenOn()) return
+        prefs.guardPause = 0L
+        AutoStart.bringToFront(app)
+        note(why, now)
     }
 
     /** Écrit une note, mais pas plus d'une fois toutes les 30 s pour le même texte (la garde tourne très vite). */
@@ -332,15 +385,22 @@ class GuardService : Service() {
         val from = if (lastQuery == 0L) now - 10 * 60_000L else lastQuery - 1_500L
         val events = usm.queryEvents(from, now)
         val e = UsageEvents.Event()
+        otherHomes(now)
+        val holding = prefs.guardPause == HomeGuard.HOLD
+        val holdFrom = prefs.guardHoldAt + HomeGuard.HOLD_GRACE_MS
+        var homeBack = false
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
             if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND && e.timeStamp >= fgTime) {
                 fg = e.packageName
                 fgTime = e.timeStamp
                 fgClass = e.className ?: ""
+                // L'ancien accueil repasse devant après avoir été quitté : c'est un appui sur Home.
+                if (holding && e.timeStamp > holdFrom && (e.packageName + "/" + fgClass) in homeActs) homeBack = true
             }
         }
         lastQuery = now
+        if (homeBack) holdReleased("retour de l'ancien accueil")
 
         val pkg = fg ?: return
         // Swift Launcher est devant (selon le système et selon lui-même) : rien à faire.

@@ -244,7 +244,7 @@ class MainActivity : ComponentActivity() {
     private fun guardLevel(): Int = when {
         !overlayOk || !usageOk -> 1
         !guardOn -> 0
-        guardInfo == "Service arrêté" || guardInfo.startsWith("En pause") -> 1
+        guardInfo == "Service arrêté" || guardInfo.startsWith("En pause") || guardInfo.startsWith("Ancien accueil") -> 1
         else -> 2
     }
 

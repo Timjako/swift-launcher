@@ -105,6 +105,11 @@ class Prefs(ctx: Context) {
         set(v) { sp.edit().putLong("guardPause", v).apply() }
 
     /** Dernier événement de la garde (« retour 17:35 », « boucle 17:35 »...), pour comprendre ce qu'elle a fait. */
+    /** Heure à laquelle « Ancien accueil » a été ouvert (la garde attend ensuite un nouvel appui sur Home). */
+    var guardHoldAt: Long
+        get() = sp.getLong("guardHoldAt", 0L)
+        set(v) { sp.edit().putLong("guardHoldAt", v).apply() }
+
     var guardNote: String
         get() = sp.getString("guardNote", "") ?: ""
         set(v) { sp.edit().putString("guardNote", v).apply() }
